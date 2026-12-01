@@ -350,11 +350,25 @@ func (w *walker) fillProps(node *Node, t reflect.Type, val reflect.Value) {
 		}
 
 		tagOverride := f.Tag.Get("ts")
+		tagItem := f.Tag.Get("ts-item")
 		// тег `ts:"Name"` на поле-структуру — резервируем ДО обхода, чтобы
 		// structNode взял имя из реестра. Для инлайн-узлов (RawMessage и др.)
 		// имя назначаем после обхода — дедупликации по типу там нет.
 		if tagOverride != "" && f.Type.Kind() == reflect.Struct {
 			w.reg.ReserveName(f.Type, tagOverride)
+		}
+
+		// тег `ts-item:"Name"` именует ЭЛЕМЕНТ массива/словаря
+		// ([]Size -> SizeOption[], map[string]Size -> { [k: string]: SizeOption }).
+		// Структурный элемент резервируем ДО обхода (structNode возьмёт имя из
+		// реестра); инлайн-элементы (примитивы, RawMessage, вложенные
+		// контейнеры) выносим в именованный тип после обхода.
+		var elemType reflect.Type
+		if tagItem != "" {
+			elemType = indirectElem(f.Type)
+			if elemType != nil && elemType.Kind() == reflect.Struct {
+				w.reg.ReserveName(elemType, tagItem)
+			}
 		}
 
 		w.pushPath(name)
@@ -364,6 +378,14 @@ func (w *walker) fillProps(node *Node, t reflect.Type, val reflect.Value) {
 		// поле-указатель или omitempty -> optional
 		if f.Type.Kind() == reflect.Pointer || omit {
 			node.Optional[name] = true
+		}
+
+		// инлайн-элемент выносится в именованный тип — как `ts` на не-структурном поле
+		if tagItem != "" && (child.Kind == KindArray || child.Kind == KindMap) && child.Item != nil {
+			if elemType == nil || elemType.Kind() != reflect.Struct {
+				itemRef := w.reg.WrapName(*child.Item, tagItem)
+				child.Item = &itemRef
+			}
 		}
 
 		// RawMessage без примера уже развёрнут по живым данным;
@@ -439,6 +461,21 @@ func mapValue(val reflect.Value) reflect.Value {
 		}
 	}
 	return reflect.Value{}
+}
+
+// indirectElem — тип элемента массива/словаря с разворотом указателей:
+// []*Size -> Size, map[string]*Size -> Size. nil для не-контейнеров.
+func indirectElem(t reflect.Type) reflect.Type {
+	switch t.Kind() {
+	case reflect.Slice, reflect.Array, reflect.Map:
+		t = t.Elem()
+	default:
+		return nil
+	}
+	for t != nil && t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	return t
 }
 
 // mapKeyName — имя типа ключа map для TS ({ [k: string]: T }).

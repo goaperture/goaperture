@@ -369,6 +369,153 @@ func TestUnionSortStable(t *testing.T) {
 	}
 }
 
+// TestTsItemOnSliceOfStruct: тег ts-item на слайсе структур переименовывает элемент.
+func TestTsItemOnSliceOfStruct(t *testing.T) {
+	reg := NewRegistry()
+
+	type MyStruct struct {
+		Name string   `json:"name" ts:"Name"`
+		Tags []string `json:"tags" ts-item:"Tag"`
+	}
+
+	Build(reg, "MyStructInput", "MyStructOutput", reflect.TypeOf(MyStruct{}), nil, []any{MyStruct{Name: "x", Tags: []string{"a"}}}, nil)
+
+	n := findNamed(t, reg, "MyStructInput")
+	tags := n.Props["tags"]
+	if tags.Kind != KindArray {
+		t.Fatalf("tags = %+v, want array", tags)
+	}
+	if tags.Item == nil || tags.Item.Kind != KindRef || tags.Item.Name != "Tag" {
+		t.Fatalf("tags item = %+v, want ref Tag", tags.Item)
+	}
+	tag := findNamed(t, reg, "Tag")
+	if tag.Kind != KindPrimitive || tag.Type != "string" {
+		t.Fatalf("Tag = %+v, want string alias", tag)
+	}
+}
+
+// TestTsItemOnSliceOfStructs: ts-item на []Struct — элемент получает имя
+// без префикса пути (дедупликация по reflect.Type сохраняется).
+func TestTsItemOnSliceOfStructs(t *testing.T) {
+	reg := NewRegistry()
+
+	type Size struct {
+		Value int `json:"value"`
+	}
+	type Order struct {
+		Sizes []Size `json:"sizes" ts-item:"SizeOption"`
+	}
+
+	Build(reg, "OrderInput", "OrderOutput", reflect.TypeOf(Order{}), nil, nil, nil)
+
+	n := findNamed(t, reg, "OrderInput")
+	sizes := n.Props["sizes"]
+	if sizes.Item == nil || sizes.Item.Kind != KindRef || sizes.Item.Name != "SizeOption" {
+		t.Fatalf("sizes item = %+v, want ref SizeOption", sizes.Item)
+	}
+	opt := findNamed(t, reg, "SizeOption")
+	if _, ok := opt.Props["value"]; !ok {
+		t.Fatalf("SizeOption props = %+v, want value", opt.Props)
+	}
+}
+
+// TestTsItemOnMap: ts-item на map переименовывает значение словаря.
+func TestTsItemOnMap(t *testing.T) {
+	reg := NewRegistry()
+
+	type Price struct {
+		Amount int `json:"amount"`
+	}
+	type Data struct {
+		Prices map[string]Price `json:"prices" ts-item:"PriceEntry"`
+	}
+
+	Build(reg, "DataInput", "DataOutput", reflect.TypeOf(Data{}), nil, nil, nil)
+
+	n := findNamed(t, reg, "DataInput")
+	prices := n.Props["prices"]
+	if prices.Kind != KindMap {
+		t.Fatalf("prices = %+v, want map", prices)
+	}
+	if prices.Item == nil || prices.Item.Kind != KindRef || prices.Item.Name != "PriceEntry" {
+		t.Fatalf("prices item = %+v, want ref PriceEntry", prices.Item)
+	}
+	findNamed(t, reg, "PriceEntry")
+}
+
+// TestTsItemOnStructPointerSlice: []*Struct — указатели разворачиваются.
+func TestTsItemOnStructPointerSlice(t *testing.T) {
+	reg := NewRegistry()
+
+	type Size struct {
+		Value int `json:"value"`
+	}
+	type Order struct {
+		Sizes []*Size `json:"sizes" ts-item:"SizeOption"`
+	}
+
+	Build(reg, "OrderInput", "OrderOutput", reflect.TypeOf(Order{}), nil, nil, nil)
+
+	n := findNamed(t, reg, "OrderInput")
+	sizes := n.Props["sizes"]
+	if sizes.Item == nil || sizes.Item.Kind != KindRef || sizes.Item.Name != "SizeOption" {
+		t.Fatalf("sizes item = %+v, want ref SizeOption", sizes.Item)
+	}
+	opt := findNamed(t, reg, "SizeOption")
+	if _, ok := opt.Props["value"]; !ok {
+		t.Fatalf("SizeOption props = %+v, want value", opt.Props)
+	}
+}
+
+// TestTsItemMergeAcrossSamples: несколько Execute с разными Tag-ами сливаются
+// в один именованный тип без дублей.
+func TestTsItemMergeAcrossSamples(t *testing.T) {
+	reg := NewRegistry()
+
+	type Data struct {
+		Tags []string `json:"tags" ts-item:"Tag"`
+	}
+
+	Build(reg, "DataInput", "DataOutput", reflect.TypeOf(Data{}), nil, []any{Data{Tags: []string{"a"}}}, nil)
+	Build(reg, "OtherInput", "OtherOutput", reflect.TypeOf(Data{}), nil, []any{Data{Tags: []string{"b"}}}, nil)
+
+	count := 0
+	for _, n := range reg.Named() {
+		if n.Name == "Tag" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("Tag named count = %d, want 1 (дедупликация)", count)
+	}
+}
+
+// TestTsItemOnRawMessage: RawMessage-элемент с примерами выносится в
+// именованный union, как ts на не-структурном поле.
+func TestTsItemOnRawMessage(t *testing.T) {
+	reg := NewRegistry()
+
+	type Data struct {
+		Elements []json.RawMessage `json:"elements" ts-item:"RawEl"`
+	}
+
+	samples := []any{
+		Data{Elements: []json.RawMessage{json.RawMessage(`{"id":"x"}`)}},
+		Data{Elements: []json.RawMessage{json.RawMessage(`[1,2]`)}},
+	}
+	Build(reg, "XInput", "XOutput", reflect.TypeOf(Data{}), nil, samples, nil)
+
+	n := findNamed(t, reg, "XInput")
+	els := n.Props["elements"]
+	if els.Item == nil || els.Item.Kind != KindRef || els.Item.Name != "RawEl" {
+		t.Fatalf("elements item = %+v, want ref RawEl", els.Item)
+	}
+	raw := findNamed(t, reg, "RawEl")
+	if raw.Kind != KindUnion || len(raw.Of) != 2 {
+		t.Fatalf("RawEl = %+v, want union of 2", raw)
+	}
+}
+
 // === helpers ===
 
 func findNamed(t *testing.T, reg *Registry, name string) Node {
