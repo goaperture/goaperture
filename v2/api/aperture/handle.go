@@ -27,7 +27,11 @@ func Handle[I Input, O Output](route *Route[I, O]) Switch {
 				Handler: route.Handler,
 			}
 
-			route.Prepare(&cll)
+			// без Prepare дампа примеров нет — TS-типы построит
+			// GetDumpWithTypes по reflect-типам I и O
+			if route.Prepare != nil {
+				route.Prepare(&cll)
+			}
 
 			// types из getDocs (там GetWithDefault уже применил дефолты);
 			// route.Types читать нельзя: для range-копии замыкание не увидит заполнение
