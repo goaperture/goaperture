@@ -82,10 +82,11 @@ func (w *walker) fillingGuard(t reflect.Type, fn func()) {
 
 // walker обходит Go-типы и строит Node'ы, регистрируя именованные в реестре.
 type walker struct {
-	reg      *Registry
-	path     []string // путь полей: для имён анонимных типов (RootInput$user.address)
-	depth    int
-	filling  map[reflect.Type]bool // защита от рекурсии самоссылающихся типов
+	reg        *Registry
+	path       []string // путь полей: для имён анонимных типов (RootInput$user.address)
+	depth      int
+	filling    map[reflect.Type]bool // защита от рекурсии самоссылающихся типов
+	flattening map[reflect.Type]bool // embedded-типы, разворачиваемые прямо сейчас (стек unwrap)
 }
 
 const maxDepth = 32 // защита от циклов в аномалиях; самоссылки через byType не растут
@@ -311,18 +312,51 @@ func (w *walker) structNode(t reflect.Type, val reflect.Value) Node {
 }
 
 // fillProps заполняет Props структуры, разворачивая встроенные (embedded) поля.
+// Семантика как у encoding/json:
+//   - embedded struct и *struct без имени в json-теге — разворачиваются в родителя;
+//   - embedded поле с именем в json-теге (или json:"-") — обычное именованное поле.
 func (w *walker) fillProps(node *Node, t reflect.Type, val reflect.Value) {
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
 
-		if f.Anonymous && f.Type.Kind() == reflect.Struct {
-			// embedded struct: разворачиваем поля в родителя
-			var fv reflect.Value
-			if val.IsValid() && val.Kind() == reflect.Struct {
-				fv = val.Field(i)
+		if f.Anonymous {
+			// тег с именем (или "-") делает embedded-поле именованным — не разворачиваем
+			tagName := strings.Split(f.Tag.Get("json"), ",")[0]
+			ft := f.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
 			}
-			w.fillProps(node, f.Type, fv)
-			continue
+
+			if tagName == "" && ft.Kind() == reflect.Struct {
+				// embedded struct / *struct: разворачиваем поля в родителя.
+				// Guard от рекурсии (type RecNode struct { *RecNode }, взаимные
+				// A{B}/B{A}): тип уже разворачивается выше по стеку — пропускаем,
+				// как encoding/json (более внешние поля затеняют вложенные)
+				if w.flattening[ft] {
+					continue
+				}
+				if w.flattening == nil {
+					w.flattening = map[reflect.Type]bool{}
+				}
+				w.flattening[ft] = true
+
+				var fv reflect.Value
+				if val.IsValid() && val.Kind() == reflect.Struct {
+					fv = val.Field(i)
+				}
+				// *Struct: nil-указатель разворачиваем по типам (в других сэмплах
+				// может быть не nil), не-nil — по значению
+				if fv.IsValid() && fv.Kind() == reflect.Pointer {
+					if fv.IsNil() {
+						fv = reflect.Value{}
+					} else {
+						fv = fv.Elem()
+					}
+				}
+				w.fillProps(node, ft, fv)
+				delete(w.flattening, ft)
+				continue
+			}
 		}
 
 		// unexported поля json не сериализует — пропускаем

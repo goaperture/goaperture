@@ -27,6 +27,36 @@ type RawUser struct {
 	Email string `json:"email"`
 }
 
+// embedded-типы для тестов разворачивания
+
+type MyOtherStruct struct {
+	Test string `json:"test"`
+}
+
+type MyStruct struct {
+	MyOtherStruct
+}
+
+type MyStructPtr struct {
+	*MyOtherStruct
+}
+
+type MyStructTagged struct {
+	MyOtherStruct `json:"myOtherStruct"`
+}
+
+// взаимная рекурсия через embedded-указатели (пакетные типы: локальные не могут ссылаться друг на друга)
+
+type mutualA struct {
+	*mutualB
+	X string `json:"x"`
+}
+
+type mutualB struct {
+	*mutualA
+	Y string `json:"y"`
+}
+
 // === Build / дедупликация ===
 
 // TestBuildBasic: структура обходит в ref + именованный интерфейс.
@@ -513,6 +543,85 @@ func TestTsItemOnRawMessage(t *testing.T) {
 	raw := findNamed(t, reg, "RawEl")
 	if raw.Kind != KindUnion || len(raw.Of) != 2 {
 		t.Fatalf("RawEl = %+v, want union of 2", raw)
+	}
+}
+
+// === embedded (анонимные) поля ===
+
+// семантика должна совпадать с encoding/json:
+//   - embedded struct и *struct без имени в теге — разворачиваются;
+//   - embedded с именем в теге — обычное именованное поле.
+
+func TestEmbeddedStructFlattens(t *testing.T) {
+	reg := NewRegistry()
+	Build(reg, "XInput", "XOutput", nil, reflect.TypeOf(MyStruct{}), nil, nil)
+
+	n := findNamed(t, reg, "XOutput")
+	if _, ok := n.Props["test"]; !ok {
+		t.Fatalf("XOutput props = %v, want flattened test", n.Props)
+	}
+	if _, ok := n.Props["MyOtherStruct"]; ok {
+		t.Fatalf("XOutput props = %v, nested MyOtherStruct must not exist", n.Props)
+	}
+}
+
+func TestEmbeddedPointerFlattens(t *testing.T) {
+	reg := NewRegistry()
+	Build(reg, "XInput", "XOutput", nil, reflect.TypeOf(MyStructPtr{}), nil, nil)
+
+	n := findNamed(t, reg, "XOutput")
+	if _, ok := n.Props["test"]; !ok {
+		t.Fatalf("XOutput props = %v, want flattened test", n.Props)
+	}
+	if _, ok := n.Props["MyOtherStruct"]; ok {
+		t.Fatalf("XOutput props = %v, nested MyOtherStruct must not exist", n.Props)
+	}
+}
+
+func TestEmbeddedTaggedNotFlattened(t *testing.T) {
+	reg := NewRegistry()
+	Build(reg, "XInput", "XOutput", nil, reflect.TypeOf(MyStructTagged{}), nil, nil)
+
+	n := findNamed(t, reg, "XOutput")
+	if _, ok := n.Props["myOtherStruct"]; !ok {
+		t.Fatalf("XOutput props = %v, want named field myOtherStruct", n.Props)
+	}
+	if _, ok := n.Props["test"]; ok {
+		t.Fatalf("XOutput props = %v, test must stay nested (json keeps embedding)", n.Props)
+	}
+}
+
+// nil embedded-указатель не должен ломать разворот по типам.
+func TestEmbeddedPointerNilSample(t *testing.T) {
+	reg := NewRegistry()
+	samples := []any{MyStructPtr{}}
+	Build(reg, "XInput", "XOutput", reflect.TypeOf(MyStructPtr{}), nil, samples, nil)
+
+	n := findNamed(t, reg, "XInput")
+	if _, ok := n.Props["test"]; !ok {
+		t.Fatalf("XInput props = %v, want flattened test from type", n.Props)
+	}
+}
+
+// самоссылающиеся и взаимно встроенные типы не должны вешать обход.
+func TestEmbeddedRecursive(t *testing.T) {
+	type RecNode struct {
+		*RecNode
+		Name string `json:"name"`
+	}
+
+	reg := NewRegistry()
+	Build(reg, "RecInput", "RecOutput", reflect.TypeOf(RecNode{}), reflect.TypeOf(RecNode{}), nil, nil)
+
+	reg2 := NewRegistry()
+	Build(reg2, "AInput", "AOutput", reflect.TypeOf(mutualA{}), reflect.TypeOf(mutualA{}), nil, nil)
+
+	n := findNamed(t, reg2, "AInput")
+	if _, ok := n.Props["x"]; !ok {
+		t.Fatalf("AInput props = %v, want x", n.Props)
+	}
+	if _, ok := n.Props["y"]; !ok {
+		t.Fatalf("AInput props = %v, want flattened y (first level of B)", n.Props)
 	}
 }
 
