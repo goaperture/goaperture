@@ -1,0 +1,20 @@
+package {{.Pkg}}
+
+import (
+    "context"
+    "github.com/goaperture/goaperture/v2/api/aperture"
+)
+
+type {{.Name}}Input struct { }
+type {{.Name}}Output struct { 
+    Output string `json:"output"`
+}
+
+var {{.Name}} = aperture.Route[{{.Name}}Input, {{.Name}}Output]{
+    Description:   "{{.Description}}",
+    {{if .Sequre}}PrivateAccess: true,{{end}}
+
+    EventsHandler: func(ctx context.Context, input {{.Name}}Input, push func(key string, output {{.Name}}Output)) {
+        push("", {{.Name}}Output{"{{.Name}}"})
+    },
+}

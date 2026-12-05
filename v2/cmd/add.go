@@ -9,8 +9,19 @@ import (
 )
 
 var addCmd = &cobra.Command{
-	Use:   "add-route",
-	Short: "Перейдите в нужную папку в выполните команду чтобы создать роут",
+	Use:   "add-route [name] [description]",
+	Short: "Создать обычный роут (запрос-ответ) в текущей папке",
+	Long: `Создаёт в текущей папке файл <name>.go с заготовкой обычного роута:
+принимает Input, возвращает Output (классическая схема запрос-ответ).
+
+Название и описание можно передать позиционными аргументами
+или через флаги --name / --description:
+
+  v2 add-route Hello "возвращает приветствие"
+  v2 add-route -n Hello -d "возвращает приветствие"
+
+Роут регистрируется в проекте автоматически — отдельно ничего
+подключать не нужно.`,
 	Args:  cobra.MaximumNArgs(2),
 	Run: func(cmd *cobra.Command, args []string) {
 		name, _ := cmd.Flags().GetString("name")
@@ -27,19 +38,15 @@ var addCmd = &cobra.Command{
 			log.Fatal(err)
 		}
 
-		sequre, _ := cmd.Flags().GetBool("sequre")
-
-		templates.CreateRoute(dir, name, description, sequre)
+		templates.CreateRoute(dir, name, description, true, "handler")
 	},
 }
 
 func init() {
 	rootCmd.AddCommand(addCmd)
 
-	addCmd.Flags().StringP("name", "n", "Hello", "Название роута (обязательный первый аргумент)")
-	addCmd.Flags().StringP("description", "d", "hello world", "Описание роута (обязательный второй аргумент)")
-	addCmd.Flags().BoolP("sequre", "s", false, "Нужен доступ")
-
-	addCmd.Flags().Bool("test", false, "Вызывать метод при тестировании")
+	addCmd.Flags().StringP("name", "n", "", "Название роута (первый аргумент)")
+	addCmd.Flags().StringP("description", "d", "", "Описание роута (второй аргумент)")
+	addCmd.Flags().BoolP("test", "t", false, "Вызывать метод при тестировании")
 
 }
