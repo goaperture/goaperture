@@ -1,8 +1,6 @@
 package aperture
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
 
 	"github.com/goaperture/goaperture/v2/api/auth"
@@ -59,39 +57,19 @@ func docHandle[P Payload](api *Api[P]) RouteHandler {
 			return
 		}
 
-		reg := tstree.NewRegistry()
-
-		schema := getDocs(api.routes, api.ws, api.AccessPrefix, api.Auth.GetDevToken(), reg)
-
-		if api.Auth.Login != nil {
-			schema = append(schema, getAuthDocs()...)
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-
-		token := api.Auth.GetDevToken()
-
 		if input.Version == 2 {
-			json.NewEncoder(w).Encode(convertToV2(&schema, token, reg))
+			encodeDoc(w, api.CollectDocsV2())
 			return
 		}
 
-		json.NewEncoder(w).Encode(DocResult{
-			Schema:  schema,
-			Version: 3,
-			Token:   token,
-			Named:   reg.Named(),
-		})
+		encodeDoc(w, api.CollectDocsV3())
 	}
 }
 
 func getDocs(routes Routes, ws *aperture.WebSockets, accessPrefix string, devToken string, reg *tstree.Registry) []DocOutput {
 	var result = []DocOutput{}
 
-	fmt.Println("DOC: ")
 	for path, route := range routes {
-		fmt.Println("\t", route.Description)
-
 		alias, _ := getAlias(path)
 
 		// дефолтные имена ДО PrepareCall: tstree резервирует их в реестре корней.
@@ -206,5 +184,35 @@ func getAuthDocs() []DocOutput {
 				auth.LoginOutput{},
 			},
 		},
+	}
+}
+
+func (a *Api[P]) collectRawDocs() ([]DocOutput, string, *tstree.Registry) {
+	reg := tstree.NewRegistry()
+	var devToken string
+	if a.Auth != nil {
+		devToken = a.Auth.GetDevToken()
+	}
+
+	schema := getDocs(a.routes, a.ws, a.AccessPrefix, devToken, reg)
+	if a.Auth != nil && a.Auth.Login != nil {
+		schema = append(schema, getAuthDocs()...)
+	}
+
+	return schema, devToken, reg
+}
+
+func (a *Api[P]) CollectDocsV2() DocResultV2 {
+	schema, devToken, reg := a.collectRawDocs()
+	return convertToV2(&schema, devToken, reg)
+}
+
+func (a *Api[P]) CollectDocsV3() DocResult {
+	schema, devToken, reg := a.collectRawDocs()
+	return DocResult{
+		Schema:  schema,
+		Version: 3,
+		Token:   devToken,
+		Named:   reg.Named(),
 	}
 }
