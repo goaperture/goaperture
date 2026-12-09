@@ -153,7 +153,12 @@ func (p *Plugin) operation(out aperture.DocOutput, tags map[string]bool) *Operat
 }
 
 // responseSchema — обёртка Response{data, error, pagination}.
+// data может быть nil (роут без Output) — заменяем на any.
 func responseSchema(data *Schema, withPagination bool) *Schema {
+	if data == nil {
+		data = &Schema{}
+	}
+
 	resp := &Schema{
 		Type:     "object",
 		Required: []string{"data"},
@@ -178,9 +183,10 @@ func responseSchema(data *Schema, withPagination bool) *Schema {
 }
 
 // nodeToSchema — tstree.Node -> OpenAPI Schema.
+// Никогда не возвращает nil: null-схемы роняют ReDoc (reading '$ref').
 func nodeToSchema(node *tstree.Node) *Schema {
 	if node == nil {
-		return nil
+		return &Schema{}
 	}
 
 	switch node.Kind {
@@ -194,9 +200,6 @@ func nodeToSchema(node *tstree.Node) *Schema {
 		s := &Schema{Type: "object", Properties: map[string]*Schema{}}
 		for name, prop := range node.Props {
 			child := nodeToSchema(&prop)
-			if child == nil {
-				continue
-			}
 			if node.Optional[name] {
 				child.nullable()
 			}
@@ -228,9 +231,7 @@ func nodeToSchema(node *tstree.Node) *Schema {
 	case tstree.KindUnion:
 		s := &Schema{OneOf: []*Schema{}}
 		for i := range node.Of {
-			if sub := nodeToSchema(&node.Of[i]); sub != nil {
-				s.OneOf = append(s.OneOf, sub)
-			}
+			s.OneOf = append(s.OneOf, nodeToSchema(&node.Of[i]))
 		}
 		return s
 

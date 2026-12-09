@@ -19,8 +19,9 @@ const (
 	UINone    = "none"
 )
 
-// uiHTML — HTML-страница UI. jsURL — путь раздачи зашитого JS.
-func (p *Plugin) uiHTML(specURL, jsURL string) string {
+// uiHTML — HTML-страница UI. specURL — путь JSON-схемы, jsURL — путь зашитого JS,
+// cssURL — путь CSS (только Swagger UI).
+func (p *Plugin) uiHTML(specURL, jsURL, cssURL string) string {
 	title := p.cfg.Title
 	if title == "" {
 		title = "Aperture API"
@@ -28,6 +29,7 @@ func (p *Plugin) uiHTML(specURL, jsURL string) string {
 
 	t, u := escapeHTML(title), escapeHTML(specURL)
 	s := escapeHTML(jsURL)
+	css := escapeHTML(cssURL)
 
 	switch p.ui() {
 	case UIScalar:
@@ -40,7 +42,8 @@ func (p *Plugin) uiHTML(specURL, jsURL string) string {
 <script src="`+s+`"></script>`)
 
 	default: // UISwagger
-		return fmtHTML(t, `<div id="swagger-ui"></div>
+		return fmtHTML(t, `<link rel="stylesheet" href="`+css+`">
+<div id="swagger-ui"></div>
 <script src="`+s+`"></script>
 <script>
   window.addEventListener('load', function () {

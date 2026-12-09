@@ -12,6 +12,9 @@ import (
 //go:embed swagger/swagger-ui-bundle.js
 var swaggerUIFS embed.FS
 
+//go:embed swagger/swagger-ui.css
+var swaggerCSSFS embed.FS
+
 //go:embed scalar/scalar.min.js
 var scalarFS embed.FS
 
@@ -25,6 +28,7 @@ var assets = map[string]struct {
 	content string
 }{
 	"swagger-ui-bundle.js": {file: "swagger/swagger-ui-bundle.js", fs: swaggerUIFS, content: "application/javascript; charset=utf-8"},
+	"swagger-ui.css":       {file: "swagger/swagger-ui.css", fs: swaggerCSSFS, content: "text/css; charset=utf-8"},
 	"scalar.min.js":        {file: "scalar/scalar.min.js", fs: scalarFS, content: "application/javascript; charset=utf-8"},
 	"redoc.standalone.js":  {file: "redoc/redoc.standalone.js", fs: redocFS, content: "application/javascript; charset=utf-8"},
 }
