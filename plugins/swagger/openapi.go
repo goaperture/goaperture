@@ -45,13 +45,13 @@ type PathItem struct {
 }
 
 type Operation struct {
-	Tags        []string    `json:"tags,omitempty"`
-	Summary     string      `json:"summary,omitempty"`
-	Description string      `json:"description,omitempty"`
-	OperationID string      `json:"operationId,omitempty"`
-	Parameters  []Parameter `json:"parameters,omitempty"`
-	RequestBody *RequestBody `json:"requestBody,omitempty"`
-	Responses   Responses   `json:"responses"`
+	Tags        []string      `json:"tags,omitempty"`
+	Summary     string        `json:"summary,omitempty"`
+	Description string        `json:"description,omitempty"`
+	OperationID string        `json:"operationId,omitempty"`
+	Parameters  []Parameter   `json:"parameters,omitempty"`
+	RequestBody *RequestBody  `json:"requestBody,omitempty"`
+	Responses   Responses     `json:"responses"`
 	Security    []SecurityReq `json:"security,omitempty"`
 }
 
@@ -64,15 +64,15 @@ type Parameter struct {
 }
 
 type RequestBody struct {
-	Description string             `json:"description,omitempty"`
-	Required    bool               `json:"required,omitempty"`
+	Description string  `json:"description,omitempty"`
+	Required    bool    `json:"required,omitempty"`
 	Content     Content `json:"content"`
 }
 
 type Responses map[string]*Response
 
 type Response struct {
-	Description string             `json:"description"`
+	Description string  `json:"description"`
 	Content     Content `json:"content,omitempty"`
 }
 
@@ -96,34 +96,34 @@ type Components struct {
 }
 
 type Scheme struct {
-	Type        string `json:"type"` // http | apiKey | oauth2 | openIdConnect
-	Scheme      string `json:"scheme,omitempty"`
+	Type         string `json:"type"` // http | apiKey | oauth2 | openIdConnect
+	Scheme       string `json:"scheme,omitempty"`
 	BearerFormat string `json:"bearerFormat,omitempty"`
-	In          string `json:"in,omitempty"`
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
+	In           string `json:"in,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Description  string `json:"description,omitempty"`
 }
 
 // Schema — JSON Schema dialect (OpenAPI 3.0 Schema Object).
 type Schema struct {
 	// ref — $ref на components/schemas.
-	Ref   string `json:"$ref,omitempty"`
+	Ref   string    `json:"$ref,omitempty"`
 	OneOf []*Schema `json:"oneOf,omitempty"`
 	AnyOf []*Schema `json:"anyOf,omitempty"`
 	AllOf []*Schema `json:"allOf,omitempty"`
 
-	Type        string             `json:"type,omitempty"` // object | array | string | number | boolean | integer
-	Format      string             `json:"format,omitempty"`
-	Description string             `json:"description,omitempty"`
-	Enum        []string           `json:"enum,omitempty"`
-	Default     any                `json:"default,omitempty"`
-	Example     any                `json:"example,omitempty"`
-	Nullable    bool               `json:"nullable,omitempty"`
+	Type        string   `json:"type,omitempty"` // object | array | string | number | boolean | integer
+	Format      string   `json:"format,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Default     any      `json:"default,omitempty"`
+	Example     any      `json:"example,omitempty"`
+	Nullable    bool     `json:"nullable,omitempty"`
 
 	// object
-	Properties               map[string]*Schema `json:"properties,omitempty"`
-	AdditionalProperties     *Schema            `json:"additionalProperties,omitempty"`
-	Required                 []string           `json:"required,omitempty"`
+	Properties           map[string]*Schema `json:"properties,omitempty"`
+	AdditionalProperties *Schema            `json:"additionalProperties,omitempty"`
+	Required             []string           `json:"required,omitempty"`
 
 	// array/map
 	Items *Schema `json:"items,omitempty"`

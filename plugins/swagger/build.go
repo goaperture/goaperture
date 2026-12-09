@@ -126,7 +126,9 @@ func (p *Plugin) operation(out aperture.DocOutput, tags map[string]bool) *Operat
 		}
 	}
 
-	// responses: 200 с обёрткой Response{data, error, pagination}
+	// responses: 200 с обёрткой Response{data, pagination}.
+	// error в 200 не попадает никогда: ошибки уходят отдельным HTTP-кодом
+	// через exception.Catch (400/403/500...).
 	var outputSchema *Schema
 	if out.TS != nil {
 		outputSchema = nodeToSchema(&out.TS.Output)
@@ -138,11 +140,18 @@ func (p *Plugin) operation(out aperture.DocOutput, tags map[string]bool) *Operat
 		Content:     Content{"application/json": {Schema: okSchema}},
 	}
 
-	// errors из collector (паники exception.Fall в Prepare) -> 400
+	// errors из collector (паники exception.Fall в Prepare) -> 400, схема — CustomPanic.
 	if len(out.Errors) > 0 {
 		op.Responses["400"] = &Response{
 			Description: strings.Join(out.Errors, "; "),
+			Content:     Content{"application/json": {Schema: panicSchema()}},
 		}
+	}
+
+	// прочие ошибки (NotAccess -> 403, undefined panic -> 500 и т.д.) — тот же CustomPanic.
+	op.Responses["default"] = &Response{
+		Description: "Ошибка (403/500 и т.п.), exception.CustomPanic",
+		Content:     Content{"application/json": {Schema: panicSchema()}},
 	}
 
 	if out.AccessKey != "" {
@@ -152,7 +161,7 @@ func (p *Plugin) operation(out aperture.DocOutput, tags map[string]bool) *Operat
 	return op
 }
 
-// responseSchema — обёртка Response{data, error, pagination}.
+// responseSchema — обёртка Response{data, pagination}.
 // data может быть nil (роут без Output) — заменяем на any.
 func responseSchema(data *Schema, withPagination bool) *Schema {
 	if data == nil {
@@ -163,8 +172,7 @@ func responseSchema(data *Schema, withPagination bool) *Schema {
 		Type:     "object",
 		Required: []string{"data"},
 		Properties: map[string]*Schema{
-			"data":  data,
-			"error": {Type: "object", Nullable: true, Description: "exception.CustomPanic при ошибке"},
+			"data": data,
 		},
 	}
 
@@ -247,6 +255,23 @@ func nodeToSchema(node *tstree.Node) *Schema {
 	}
 
 	return &Schema{}
+}
+
+// panicSchema — exception.CustomPanic{message, code, permission?, status{code, text}}.
+func panicSchema() *Schema {
+	return &Schema{
+		Type:     "object",
+		Required: []string{"message", "code", "status"},
+		Properties: map[string]*Schema{
+			"message":    {Type: "string", Description: "Текст ошибки"},
+			"code":       {Type: "string", Description: "Машиночитаемый код: ACCESS_DENIED, VALIDATION и т.п."},
+			"permission": {Type: "string", Description: "Недостающее право (только для ACCESS_DENIED)"},
+			"status": {Type: "object", Required: []string{"code", "text"}, Properties: map[string]*Schema{
+				"code": {Type: "integer", Description: "HTTP-код"},
+				"text": {Type: "string", Description: "HTTP-статус: Bad Request, Forbidden..."},
+			}},
+		},
+	}
 }
 
 // nullable помечает схему optional-поля: OpenAPI 3.0 не имеет "optional",
