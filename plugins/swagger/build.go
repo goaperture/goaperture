@@ -34,8 +34,10 @@ func (p *Plugin) Build(doc aperture.DocResult, port int) *OpenAPI {
 	}
 	spec.Servers = []Server{{URL: serverURL}}
 
-	// bearer-схема: сервер читает Authorization: Bearer <jwt>
-	spec.Security = []SecurityReq{{"bearerAuth": {}}}
+	// bearer-схема: сервер читает Authorization: Bearer <jwt>.
+	// Замок вешается только на приватные роуты (PrivateAccess: true)
+	// через operation.security — глобальный security не задаём,
+	// иначе Swagger UI рисует замок на всех роутах.
 	spec.Components = &Components{
 		Schemas:         map[string]*Schema{},
 		SecuritySchemes: map[string]Scheme{"bearerAuth": {Type: "http", Scheme: "bearer", BearerFormat: "JWT"}},
