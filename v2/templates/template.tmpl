@@ -7,7 +7,7 @@ import (
 
 type {{.Name}}Input struct { }
 type {{.Name}}Output struct { 
-    Output string `json:"output"`
+    Success bool `json:"success"`
 }
 
 var {{.Name}} = aperture.Route[{{.Name}}Input, {{.Name}}Output]{
