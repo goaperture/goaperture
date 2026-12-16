@@ -640,3 +640,30 @@ func findNamed(t *testing.T, reg *Registry, name string) Node {
 	t.Fatalf("named %s not found in %v", name, reg.Named())
 	return Node{}
 }
+
+// корневой тип-указатель (type Out *ent.CardImage / Route[I, *ent.CardImage])
+// должен разворачиваться в структуру, а не давать primitive any.
+func TestRootPointerUnwraps(t *testing.T) {
+	type CardImage struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	type PtrOut *CardImage
+
+	reg := NewRegistry()
+	res := Build(reg, "XInput", "XOutput",
+		nil, reflect.TypeOf((*PtrOut)(nil)).Elem(), nil, []any{&CardImage{ID: "1"}})
+
+	if res.Output.Kind != KindRef || res.Output.Name != "XOutput" {
+		t.Fatalf("output = %+v, want ref XOutput", res.Output)
+	}
+	n := findNamed(t, reg, "XOutput")
+	if n.Kind != KindObject {
+		t.Fatalf("XOutput kind = %s, want object", n.Kind)
+	}
+	for _, k := range []string{"id", "name"} {
+		if _, ok := n.Props[k]; !ok {
+			t.Fatalf("XOutput props = %v, want key %s", n.Props, k)
+		}
+	}
+}

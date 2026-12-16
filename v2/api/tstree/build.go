@@ -59,6 +59,13 @@ func (w *walker) rootNode(name string, t reflect.Type, samples []any) Node {
 		return Node{}
 	}
 
+	// указатель на корне (type Out *ent.CardImage / O = *ent.CardImage):
+	// разворачиваем, иначе Kind()==Ptr уйдёт в default -> primitive any.
+	// Как в typeof: опциональность решает поле-родитель, на корне не нужна.
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+
 	// ExpectArray оборачивает сэмпл в []any: уточняем до конкретного типа
 	// элемента, иначе корень становится any[] (элемент-интерфейс без значения)
 	t = refineAnyWrapper(t, samples)
