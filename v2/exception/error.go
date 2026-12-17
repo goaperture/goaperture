@@ -51,3 +51,18 @@ func getStatus(code int) Status {
 func getCode(code string) string {
 	return strings.ReplaceAll(strings.ToUpper(code), " ", "_")
 }
+
+func OnFall(callback func(err CustomPanic)) {
+	if r := recover(); r != nil {
+		if v, ok := r.(CustomPanic); ok {
+			callback(v)
+		} else {
+			callback(CustomPanic{
+				Message: fmt.Sprintf("%v", r),
+				Code:    "INTERNAL_PANIC",
+				Status:  getStatus(500),
+			})
+		}
+		panic(r)
+	}
+}
