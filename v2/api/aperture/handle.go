@@ -2,6 +2,8 @@ package aperture
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 
 	"github.com/goaperture/goaperture/v2/api/client"
 	"github.com/goaperture/goaperture/v2/api/collector"
@@ -11,13 +13,14 @@ import (
 func Handle[I Input, O Output](route *Route[I, O]) Switch {
 	return Switch{
 		Handler: mainHandler(route),
-		DirectCall: func(input any) any {
-			if v, ok := input.(I); ok {
-				var data = route.Handler(context.Background(), v)
-				return data
+		DirectCall: func(ctx context.Context, input any) (any, error) {
+			v, ok := input.(I)
+			if !ok {
+				expected := reflect.TypeOf((*I)(nil)).Elem()
+				return nil, fmt.Errorf("aperture: invalid input type: expected %s, got %T", expected, input)
 			}
 
-			return nil
+			return route.Handler(ctx, v), nil
 		},
 		PrepareCall: func(token string, reg *tstree.Registry, types Types) collector.RouteDump {
 			ctx := client.WithToken(context.TODO(), token)
