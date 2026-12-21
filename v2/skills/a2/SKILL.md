@@ -1,351 +1,393 @@
 ---
 name: a2
-description: CLI утилита для работы с фреймворком GoAperture. Инициализирует проекты, генерирует роуты и добавляет эндпоинты. Используй для создания и настройки file-based API проектов.
+description: CLI for the GoAperture framework. Initializes projects, generates file-based routes, and adds endpoints. Use for creating and configuring file-based API projects.
 license: MIT
-compatibility: Requires Go 1.21+, a2 CLI installed globally
+compatibility: Requires Go 1.24+, a2 CLI installed globally
 metadata:
   embed: skills/a2
-  version: v2.0
+  version: v2.1
   author: GoAperture team
 ---
 
-# a2 - GoAperture CLI
+# a2 — GoAperture CLI
 
-## Описание
+## Overview
 
-a2 (Aperture API) — это CLI утилита для фреймворка GoAperture v2, которая позволяет создавать API на основе файловой структуры. Она упрощает работу с роутами, генерацией кода и управлением эндпоинтами.
+a2 is the CLI for the GoAperture v2 framework. It builds file-based APIs: every `.go` file inside `api/routes/` becomes an HTTP endpoint, every file in `api/ws/` becomes a WebSocket endpoint. The framework also auto-generates API documentation with TypeScript types by actually running route handlers against sample inputs (the `Prepare` hook).
 
-## Установка
-
-Перед первым использованием установи утилиту:
+## Installation
 
 ```bash
 go install github.com/goaperture/goaperture/v2/cli/a2@latest
 ```
 
-Убедись, что `$GOPATH/bin` в PATH, чтобы команда `a2` была доступна.
+Make sure `$GOPATH/bin` is in `PATH` so `a2` is available.
 
-## Команды
+## Commands
 
 ### init
 
-Инициализирует базовую структуру проекта:
+Scaffolds a project:
 
 ```bash
-a2 init           # Инициализация в текущей директории
-a2 init ./myproj  # Инициализация в указанной директории
+a2 init           # in current directory
+a2 init ./myproj  # in a specified directory
 ```
 
-Создаёт:
+Creates:
 
-- Шаблоны сервера (`api/server.go`)
-- Шаблоны аутентификации (`api/auth.go`)
-- Примеры роутов (`api/routes/v1/Hello/`)
+```
+api/server.go                              # server config (port, auth, metrics)
+api/auth.go                                # auth: Payload, login, permissions
+api/routes/v1/Hello/HelloWorld.go          # public route example
+api/routes/v1/Hello/PrivateWorld.go        # private route example
+main.go                                    # server bootstrap (commented out)
+```
 
-После инициализации выполните:
+Then run:
 
 ```bash
-cd .
-go mod init app
+go mod init <module>
 go mod tidy
 a2 generate
 ```
 
-### generate
+`main.go` is generated fully commented out — uncomment the bootstrap or write your own:
 
-Перегенерирует роуты и WebSocket эндпоинты:
+```go
+package main
 
-```bash
-a2 generate              # С генерацией из текущей директории
-a2 generate -a myapp     # С указанием модуля go
-a2 generate -p api       # С указанием папки с роутами
+import (
+	"fmt"
+
+	"<module>/api"
+	"<module>/api/routes"
+)
+
+func main() {
+	fmt.Printf("SERVER Run on http://localhost:%d\n", api.Server.Port)
+	api.Server.Routes(&routes.Routes).Run()
+}
 ```
 
-Используйте эту команду после добавления или изменения роутов.
+### generate
+
+Regenerates routing files after adding/changing routes:
+
+```bash
+a2 generate              # defaults: module "app", path "api"
+a2 generate -a myapp     # explicit go module name
+a2 generate -p api       # explicit folder containing routes/ and ws/
+```
+
+What it does:
+
+- walks `<path>/routes/v<digit>/...` (first folder level **must** be a version like `v1`) and writes `routes/routes.go` with a `Routes` map: URL → `api.Handle(&Pkg.Route)`
+- walks `<path>/ws/v<digit>/...` and writes `ws/websockets.go` with a `WebSockets` map: URL → `sockets.Handle(&Pkg.Socket)`
+
+URL naming: folder/file names in CamelCase become lowercase kebab-case paths. Example: `api/routes/v1/Hello/GetUser.go` → `/v1/hello/get-user`. Nested folders are appended to the path.
 
 ### add-route
 
-Создаёт новый эндпоинт:
-
-```bash
-a2 add-route <NAME> <DESCRIPTION>
-# или с флагами
-a2 add-route -n <NAME> -d <DESCRIPTION> [-s]
-```
-
-Параметры:
-
-- `-n, --name` — Название роута (обязательный)
-- `-d, --description` — Описание эндпоинта (обязательный)
-- `-s, --sequre` — Создать защищённый роут (требует авторизации)
-
-Пример:
+Creates a single endpoint file **in the current directory** (the folder name becomes the Go package name):
 
 ```bash
 cd api/routes/v1/Hello
-a2 add-route GetUser "Получить пользователя по ID"
-a2 add-route -n AdminPanel -d "Админ панель" --sequre
+a2 add-route GetUser "Get user by id"
+# or with flags
+a2 add-route -n GetUser -d "Get user by id"
+a2 add-route -n AdminPanel -d "Admin panel" --sequre
+```
+
+- positional args or `-n, --name` / `-d, --description`
+- `-s, --sequre` — private route (`PrivateAccess: true`)
+
+**Important:** if the package (folder) name starts with a lowercase letter, the route is forced to `PrivateAccess: true` regardless of the flag.
+
+Run `a2 generate` afterwards.
+
+### crud
+
+Creates 4 routes at once (Create / Get / Update / Delete) in the given folder. All three arguments are required:
+
+```bash
+a2 crud api/routes/v1/Users User "user"
+# creates: CreateUser.go, GetUser.go, UpdateUser.go, DeleteUser.go
+# with descriptions "Create user", "Get user", ...
 ```
 
 ### install-skill
 
-Устанавливает скилл a2 в глобальную директорию:
+Installs this skill into `~/.agents/skills/a2` (no flags):
 
 ```bash
 a2 install-skill
-
-# Создаст ~/.agents/skills/a2 и скопирует туда файлы скилла
-# После установки используйте: /skill:a2
 ```
 
-Опции:
+### ent-templates-export
 
-- `-n, --name` — Название скилла для установки (по умолчанию: a2)
+Creates `pagination.tmpl` in the current folder (for ent ORM pagination, see below):
 
-## Структура проекта
+```bash
+a2 ent-templates-export
+```
+
+### version
+
+Prints the current version.
+
+## Project structure
 
 ```
 project/
 ├── api/
-│   ├── server.go          # Конфигурация сервера (порт, auth)
-│   ├── auth.go            # Аутентификация и permissions
+│   ├── server.go          # aperture.Api config
+│   ├── auth.go            # Payload, login(), getPayload()
 │   ├── routes/
+│   │   ├── routes.go      # generated by a2 generate
 │   │   └── v1/
-│   │       └── Hello/
-│   │           ├── HelloWorld.go
-│   │           └── PrivateWorld.go
-│   └── ws/
+│   │       └── Hello/     # folder = package, files = routes
+│   └── ws/                # optional: WebSocket endpoints
+│       ├── websockets.go  # generated
 │       └── v1/
-│           └── ...
-├── main.go
-└── go.mod
+└── main.go
 ```
 
-## Работа с роутами
+## Server config (api/server.go)
 
-### Создание роута
-
-1. Перейди в папку с версиями (например `api/routes/v1/`):
-
-   ```bash
-   cd api/routes/v1/Hello
-   ```
-
-2. Добавь новый роут:
-
-   ```bash
-   a2 add-route MyRoute "Описание роута"
-   ```
-
-3. Сгенерируй обновлённые файлы:
-   ```bash
-   a2 generate
-   ```
-
-### Защищённые роуты (приватные)
-
-Добавь флаг `--sequre` для роутов, требующих авторизации:
-
-```bash
-a2 add-route AdminRoute "Админская функция" --sequre
+```go
+var Server = aperture.Api[Payload]{
+	Port:    3003,
+	Auth:    &Auth,
+	Metrics: true,   // exposes /metrics (Prometheus)
+}
 ```
 
-Права доступа проверяются через `auth.Permissions` в `Payload`.
+Chainable setters: `SetPort`, `SetToken`, `Routes`, `WebSockets`, `Middleware`.
 
-#### Приватный доступ вручную (`PrivateAccess: true`)
+## Route definition
 
-Чтобы сделать роут приватным (требует авторизации), задай поле `PrivateAccess: true` в описании роута:
+```go
+var HelloWorld = aperture.Route[HelloWorldInput, HelloWorldOutput]{
+	Description: "Return a hello world message", // used in docs; start with a verb
+	Handler:     HelloWorldHandler,
+	Prepare: func(cl *aperture.CL[HelloWorldInput, HelloWorldOutput]) {
+		cl.Execute(HelloWorldInput{})
+	},
+}
+```
+
+`aperture.Route[I, O]` fields: `Method` (defaults to `query` in docs), `Handler`, `PrivateAccess`, `AccessDescription`, `Description`, `Prepare`, `Types` (custom TS type names, see below).
+
+## The `Prepare` hook and the `CL` collector
+
+`Prepare` is **not executed during HTTP requests**. It is invoked by the docs endpoint (`/__doc__`) to collect real input/output samples: the docs handler calls `route.PrepareCall(token, reg, types)`, which creates a `collector.Collector[I, O]`, runs your `Prepare`, and returns a `RouteDump` (inputs, outputs, errors, pagination flag, TS type tree).
+
+### Collector methods (`aperture.CL[I, O]`)
+
+| Method | Behavior |
+|--------|----------|
+| `Execute(input I)` | Really runs the handler: appends input, calls handler with a ctx (dev token + pagination), appends output, records pagination usage. Panics are recovered into `Errors`. |
+| `Entry(input I)` | Registers the input only (handler is **not** called). Pair with `Expect`/`ExpectArray`. |
+| `Expect(output any)` | Registers an expected output sample. |
+| `ExpectArray(output any)` | Same, but wraps the sample as an array element. |
+
+### Patterns
+
+```go
+Prepare: func(cl *aperture.CL[MyInput, MyOutput]) {
+	// real handler run (may hit the DB — mind the side effects)
+	cl.Execute(MyInput{Foo: "bar"})
+
+	// case that can't be reproduced (side effects, external calls)
+	cl.Entry(MyInput{Foo: "baz"}).Expect(MyOutput{Result: "qux"})
+
+	// array outputs
+	cl.Entry(MyInput{}).ExpectArray([]MyItem{...})
+}
+```
+
+- `Handler` on the collector is wired automatically — don't set it.
+- The collector is not thread-safe; keep `Prepare` synchronous.
+- Without `Prepare`, docs for the route have no samples (TS types are still built from Go types via reflection).
+- **Private routes**: `Prepare` runs the handler with a dev token (see below). Without a dev token the handler's auth check panics and lands in `Errors`.
+
+## Private routes and permissions
 
 ```go
 var AdminPanel = aperture.Route[AdminPanelInput, AdminPanelOutput]{
-	Description:   "Админ панель",
-	PrivateAccess: true, // <- роут требует авторизацию
+	Description:   "Admin panel",
+	PrivateAccess: true,
 	Handler:       AdminPanelHandler,
 }
 ```
 
-Поле `PrivateAccess bool` — часть структуры `aperture.Route` (и `aperture.Switch` для WebSocket). При `PrivateAccess: true` фреймворк:
+- Requests must carry `Authorization: Bearer <JWT>`.
+- The framework checks `payload.Permissions.CheckX(accessKey)`.
+- `accessKey` is derived from the URL: `/v1/hello/private-world` → `hello_private_world` (prefixed with `Api.AccessPrefix` if set).
+- Permissions live in the `Payload` struct (`auth.Permissions`, a `[]Permission` of access keys).
 
-- проверяет авторизацию перед вызовом хендлера (см. `api/auth.go`);
-- блокирует доступ без валидного токена/прав;
-- права проверяются через `auth.Permissions` в `Payload`.
-
-То же поле используется для приватных WebSocket-эндпоинтов в `api/ws/...`.
-
-## Хук `Prepare` и коллектор `CL`
-
-Помимо `Handler` и `PrivateAccess`, структура `aperture.Route[I, O]` имеет поле `Prepare` — это опциональная функция-хук, которая **не выполняется во время HTTP-запроса**. Она нужна для сбора примеров входных/выходных данных при генерации документации или схемы API.
-
-### Сигнатура
+## Authentication (api/auth.go)
 
 ```go
-type Prepare[P Input, O Output] = func(collector *CL[P, O])
-type CL[P Input, O Output] = collector.Collector[P, O]
-```
-
-### Где вызывается
-
-В `aperture.Handle()` при оборачивании роута создаётся `Switch` с полем `PrepareCall: func() collector.RouteDump`. При вызове `PrepareCall`:
-
-1. создаётся пустой `Collector` с `Handler` роута;
-2. вызывается `route.Prepare(&cll)`;
-3. в конце возвращается `RouteDump` со всеми собранными данными (метод, описание, inputs, outputs, errors, флаг пагинации).
-
-Видно в `api/aperture/doc.go`: `dump := route.PrepareCall()`.
-
-### Методы коллектора `CL[I, O]`
-
-Внутри `Prepare` доступен коллектор с методами:
-
-| Метод | Что делает |
-|-------|-----------|
-| `Execute(input I) *CL` | Реальный прогон хендлера: создаёт `ctx` через `client.WithPagination`, кладёт `input` в `Inputs`, вызывает `c.Handler(ctx, input)`, сохраняет результат в `Outputs`, обновляет `WithPagination`. Паники через `recover()` ловятся и пишутся в `Errors` — наружу не пробрасываются. |
-| `Entry(input I) *CL` | Только регистрирует `input` в `Inputs`, хендлер **не вызывается**. Используется в паре с `Expect`/`ExpectArray` для кейсов, которые нельзя воспроизвести (side-effects в БД, внешние вызовы и т.п.). |
-| `Expect(output any) *CL` | Регистрирует ожидаемый выход в `Outputs` как один элемент. Парный к `Entry`. |
-| `ExpectArray(output any) *CL` | То же, что `Expect`, но оборачивает результат в `[]any{output}`. Удобно для кейсов с массивами. |
-| `GetDump() RouteDump` | Собирает финальный дамп для документации. |
-
-Структура `RouteDump`:
-
-```go
-type RouteDump struct {
-    Method         string
-    Description    string
-    AccessKey      string
-    Inputs         []any
-    Outputs        []any
-    Errors         []string
-    WithPagination bool
+var Auth = auth.Auth[Payload]{
+	Login:      login,       // func(login, password string) auth.ID
+	GetPayload: getPayload,  // func(id auth.ID) Payload
+	// Secret: "SECRET-KEY-OPTION",     // or RSA keys
 }
 ```
 
-Поля `Method`, `Description`, `AccessKey` в `GetDump()` берутся из коллектора напрямую (без методов-сеттеров — заполняются автоматически или остаются пустыми).
+The framework binds `/v1/auth/login`, `/v1/auth/logout`, `/v1/auth/refresh` automatically when `Login` is set. Login returns an access token; refresh uses an HttpOnly cookie.
 
-### Пример из шаблона
+### Dev token
+
+Set `Auth.UserId` (e.g. to a bootstrap admin id) to enable dev mode: the docs endpoint then runs `Prepare` with a valid JWT for that user (7-day life) and returns it in the docs response (`token` field), so generated frontend clients can call private routes out of the box. Without `UserId`, private-route samples in docs will fail with access errors.
+
+## Docs endpoint `/__doc__`
+
+Registered only when a token is set:
 
 ```go
-type HelloWorldInput struct{}
-type HelloWorldOutput interface{ any }
+api.Server.SetToken("dev-token").Routes(&routes.Routes).Run()
+```
 
-var HelloWorld = aperture.Route[HelloWorldInput, HelloWorldOutput]{
-    Description: "HW",
-    Handler:     HelloWorldHandler,
-    Prepare: func(cl *aperture.CL[HelloWorldInput, HelloWorldOutput]) {
-        cl.Execute(HelloWorldInput{})
-    },
+Request (POST JSON body or GET query): `{"token": "...", "version": 3}` — a wrong token returns 401.
+
+Response (v3):
+
+```json
+{
+	"schema":  [ { "url", "type", "method", "inputs", "outputs", "errors",
+	               "description", "accessKey", "pagination", "types", "ts", ... } ],
+	"version": 3,
+	"token":   "<dev JWT>",   // present when Auth.UserId is set
+	"named":   [ { "name", "node" } ]   // deduplicated named TS types
 }
 ```
 
-### Типичные паттерны
+`version=2` returns the legacy format (`alias`, `inputType`/`outputType` with `___TYPE__` keys, `permission`).
+
+### TypeScript types
+
+The framework builds a TS type tree per route from Go types + live samples (`ts` field), deduplicating shared Go types into named interfaces (`named`). Defaults: `<Alias>Input` / `<Alias>Output` where the alias is the CamelCase URL (`/v1/hello/get-user` → `HelloGetUserInput`).
+
+Override names per route:
 
 ```go
-Prepare: func(cl *aperture.CL[MyInput, MyOutput]) {
-    // реальный прогон хендлера (может дёрнуть БД)
-    cl.Execute(MyInput{Foo: "bar"})
-
-    // ручное описание кейса без вызова хендлера
-    cl.Entry(MyInput{Foo: "baz"}).Expect(MyOutput{Result: "qux"})
-
-    // для массивов
-    cl.Entry(MyInput{}).ExpectArray([]MyItem{...})
+var X = aperture.Route[XInput, XOutput]{
+	Types: aperture.Types{Input: "CustomIn", Output: "CustomOut"},
+	...
 }
 ```
 
-### Нюансы
+Struct tags:
 
-- `Execute` **выполняет реальный код хендлера** — учитывайте side-effects (БД, письма, логи). Паники не пробьются наружу, они попадут в `Errors` дампа.
-- `Handler` коллектора заполняется автоматически в `handle.go` (внутри `Handle()`), в `Prepare` менять его не нужно.
-- Коллектор не thread-safe — `Prepare` предполагается синхронным.
-- Если `Prepare` не указан, `PrepareCall` вернёт пустой дамп — документация/схема для роута будет без примеров.
-- Для WebSocket-топиков есть аналогичный хук `Prepare` (`ws/aperture/topic.go`) с похожим `PrepareCall`, но работающий с `Collector[Message]`.
+- `ts:"Name"` on a struct field — force a named type for that field's type
+- `ts:"Name"` on a non-struct field (e.g. `json.RawMessage`) — hoist the inline node into a named type
+- `ts-item:"Name"` — name array/map elements (`[]Size` → `SizeOption[]`)
 
-## Пагинация с ent ORM
+Embedded fields follow `encoding/json` semantics: embedded structs and `*structs` without a json tag are flattened into the parent; a json tag on an embedded field makes it a named field.
 
-GoAperture имеет встроенную поддержку пагинации для ent ORM. Ответ автоматически получает мета-данные `pagination` (`page`, `size`, `total`).
+## WebSocket routes
 
-### Установка дополнения `ent-templates-export`
+Files under `api/ws/v1/...` become WebSocket endpoints (`/ws/v1/...`):
 
-1. Перейди в папку проекта (где лежит `generate.go` для ent) и выполни:
+```go
+var Events = sockets.WebSocket{
+	Description:   "Live events",
+	PrivateAccess: false,
+	IdleTimeout:   3, // minutes, default 3
+	Open:          func(conn *sockets.Conn) {},
+	Message:       func(message any, conn *sockets.Conn) {},
+	Close:         func(conn *sockets.Conn, code, reason string) {},
+	OnPublish:     func(topic string, message any, conn *sockets.Conn) bool { return true },
+}
+```
 
-   ```bash
-   a2 ent-templates-export
-   ```
+Client protocol (JSON messages):
 
-   Команда создаст файл `pagination.tmpl` с шаблонами, которые добавляют метод `Paginate` к ent-запросам, а также импорты `api/client` и `responce`.
+- `{"type": "subscribe", "topic": "..."}` — subscribe
+- `{"topic": "...", "data": ...}` — publish to a topic (broadcast to other subscribers)
+- anything else goes to `Message`
 
-2. Добавь шаблон в `generate.go`:
+Server push: `conn.Publish(topic, message)` / `conn.SendText(str)`; broadcast: `ws.Publish(topic, message)`.
 
-   ```bash
-   # в директиве //go:generate entc generate ...
-   --template ./<имя_папки>/
+### JSON topics
 
-   # например
-   --template ./ent
-   ```
+```go
+var Chat = sockets.CreateTopic[ChatMessage](Events, sockets.Topic[ChatMessage]{
+	Prefix:    "chat/",
+	OnPublish: func(topic string, m ChatMessage) bool { return true },
+	Prepare: func(cl *sockets.CL[ChatMessage]) {
+		cl.Execute(ChatMessage{Text: "hello"})
+	},
+})
+```
 
-   При необходимости добавь фичи sql:
+Topic samples (from `Prepare`) are exposed in docs via the `topics` field. Publishing through `Topic.Publish(suffix, msg)` goes through `OnPublish` for validation.
 
-   ```bash
-   --template ./<имя_папки>/ --feature sql/execquery,sql/upsert
-   ```
+## SSE (server-sent events)
 
-3. Перегенерируй ent-код.
+Inside a handler, turn the response into an SSE stream and push updates later:
 
-### Использование `Paginate` в хендлере
+```go
+func MessagesHandler(ctx context.Context, input MessagesInput) MessagesOutput {
+	api.Server.SetStreamKey(ctx, "chat/1") // response becomes an SSE stream
+	return initialData
+}
 
-Метод `Paginate(ctx, page, size)` добавляет к запросу `LIMIT`/`OFFSET`, считает общее количество записей и кладёт результат в контекст через `client.SetPagination`. Пагинация попадёт в ответ автоматически — фреймворк вызывает `client.WithPagination(ctx)` для каждого роута перед вызовом хендлера.
+// from anywhere (key must match):
+Messages.Push("1", ChatMessage{Text: "update"}) // full SSE key: "<routePtr>:chat/1"
+```
 
-Минималистичный хендлер для получения списка заказов с пагинацией:
+## Pagination with ent ORM
+
+```bash
+# 1. In the folder with ent's generate.go:
+a2 ent-templates-export
+
+# 2. Add to generate.go's //go:generate entc generate line:
+--template ./ent
+# optionally: --template ./ent --feature sql/execquery,sql/upsert
+
+# 3. Regenerate ent code.
+```
+
+The template adds `Paginate(ctx, page, size)` to ent queries. The framework wraps every handler ctx with pagination support — calling `Paginate` makes the response include `pagination: {page, size, total}` automatically.
 
 ```go
 func GetOrdersHandler(ctx context.Context, input GetOrdersInput) GetOrdersOutput {
-	orders := db.Client.Order.Query().Paginate(ctx, input.Page, 10).AllX(ctx)
-	return orders
+	return db.Client.Order.Query().Paginate(ctx, input.Page, 10).AllX(ctx)
 }
 ```
 
-Где:
-
-- `input.Page` — номер страницы из входных данных роута;
-- `10` — размер страницы;
-- `db.Client` — клиент ent-базы данных из проекта.
-
-## Полезные комбинации
+## Common workflows
 
 ```bash
-# Полная инициализация нового проекта
+# Full bootstrap
 go install github.com/goaperture/goaperture/v2/cli/a2@latest
 a2 init
 go mod init app && go mod tidy
 a2 generate
 
-# Добавление и генерация
+# Add a route
 cd api/routes/v1/Hello
-a2 add-route NewEndpoint "Новое эндпоинт"
-cd ../..
+a2 add-route MyRoute "Do something useful"
+cd ../../../..
 a2 generate
 
-# Установка скилла на другой компьютер
+# CRUD group
+a2 crud api/routes/v1/Orders Order "order"
+
+# Install the skill elsewhere
 a2 install-skill
 ```
 
-## Советы
+## Tips
 
-1. Всегда запускай `a2 generate` после изменения роутов
-2. Названия роутов должны быть в CamelCase
-3. Описания на русском языке
-4. Защищённые роуты требуют наличия пользователя с правами доступа
-5. Для приватного доступа укажи `PrivateAccess: true` в описании роута
-6. Для пагинации с ent ORM используй `a2 ent-templates-export` и метод `Paginate`
-7. Используй `Prepare` для сбора примеров входных/выходных данных — это улучшает автогенерируемую документацию роута
-
-## Установка скилла на другой компьютер
-
-### Автоматическая установка скила
-
-```bash
-# Установка скилла в глобальную директорию
-a2 install-skill
-
-# Создаст ~/.agents/skills/a2 и скопирует туда файлы
-```
+1. Always run `a2 generate` after changing routes.
+2. Route/package names in CamelCase; folder name = package name; lowercase-first package names force private routes.
+3. Descriptions appear in the generated docs — phrase them as actions ("Get…", "Create…").
+4. Use `Prepare` with real samples — it drives both docs examples and TS types.
+5. For private routes, set `Auth.UserId` so docs collection has a dev token.
+6. Keep `Prepare` side-effect-aware: `Execute` really runs the handler.

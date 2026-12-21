@@ -19,16 +19,16 @@ func GetRequest(ctx context.Context) *http.Request {
 	return nil
 }
 
-type responcekey struct{}
+type responsekey struct{}
 
-func WithResponce(ctx context.Context, responce *http.ResponseWriter) context.Context {
-	return context.WithValue(ctx, responcekey{}, responce)
+func WithResponse(ctx context.Context, response *http.ResponseWriter) context.Context {
+	return context.WithValue(ctx, responsekey{}, response)
 }
 
-func GetResponce(ctx context.Context) *http.ResponseWriter {
-	val := ctx.Value(responcekey{})
+func GetResponse(ctx context.Context) http.ResponseWriter {
+	val := ctx.Value(responsekey{})
 	if req, ok := val.(*http.ResponseWriter); ok {
-		return req
+		return *req
 	}
 	return nil
 }

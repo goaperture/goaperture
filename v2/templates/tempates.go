@@ -1,10 +1,12 @@
 package templates
 
 import (
+	_ "embed"
 	"go/format"
 	"log"
 	"strings"
 	"text/template"
+	"unicode"
 )
 
 type FileData struct {
@@ -12,35 +14,34 @@ type FileData struct {
 	Name        string
 	Description string
 	Sequre      bool
+	Execute     bool
+	Type        string
 }
 
-func GetRouteCode(pkg, name, description string, sequre bool) string {
-	var code = `package {{.Pkg}}
-	import (
-		"context"
-		"github.com/goaperture/goaperture/v2/api/aperture"
-	)
-	type {{.Name}}Input struct { }
-	type {{.Name}}Output interface {any}
-	var {{.Name}} = aperture.Route[{{.Name}}Input, {{.Name}}Output]{
-		Description:   "{{.Description}}",
-		Handler:       {{.Name}}Handler,
-		{{if .Sequre}}PrivateAccess: true,{{end}}
-		Prepare: func(cl *aperture.CL[{{.Name}}Input, {{.Name}}Output]) {
-			cl.Execute({{.Name}}Input{})
-		},
+//go:embed template.tmpl
+var handler string
+
+//go:embed template-sse.tmpl
+var sse string
+
+func GetRouteCode(pkg, name, description string, sequre bool, fileType string) string {
+
+	if unicode.IsLower(rune(pkg[0])) {
+		sequre = true
 	}
-	func {{.Name}}Handler(ctx context.Context, input {{.Name}}Input) {{.Name}}Output {
-		return "Hello from {{.Name}}"
+
+	var code = handler
+	if fileType == "sse" {
+		code = sse
 	}
-	`
+
 	var result strings.Builder
 	tmp, err := template.New("route").Parse(code)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	tmp.Execute(&result, FileData{pkg, name, description, sequre})
+	tmp.Execute(&result, FileData{pkg, name, description, sequre, false, fileType})
 
 	formatted, err := format.Source([]byte(result.String()))
 	if err != nil {

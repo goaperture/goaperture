@@ -32,13 +32,20 @@ func CreateTopic[Message any](ws *WebSocket, topic Topic[Message]) Topic[Message
 
 	ws.jsonTopics[topic.Prefix] = jsonTopic{
 		PrepareCall: func() any { // #TODO - типы топиков обработать нормально
+			// Топик — это одиночное сообщение (Topic.Publish), а не массив.
+			// Возвращаем один сэмпл, иначе фронта (json-to-ts) выведет Message[],
+			// хотя в обработчик придёт одно сообщение.
 			if topic.Prepare == nil {
-				return []any{topic.prepareDataItem}
+				return topic.prepareDataItem
 			}
 
 			var cll = collector.Collector[Message, Message]{}
 			topic.Prepare(&cll)
-			return cll.GetDump().Outputs
+			outputs := cll.GetDump().Outputs
+			if len(outputs) == 0 {
+				return topic.prepareDataItem
+			}
+			return outputs[0]
 		},
 		handle: func(key string, message any) bool {
 			if topic.OnPublish == nil {

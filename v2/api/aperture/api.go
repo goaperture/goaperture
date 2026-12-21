@@ -21,6 +21,13 @@ type Api[P Payload] struct {
 	Auth         *auth.Auth[P]
 	middleware   *func(next http.Handler) http.Handler
 	Metrics      bool
+	plugins      []Plugin
+}
+
+// Plugin подключает плагин к серверу. Вызывать до Run().
+func (a *Api[P]) Plugin(p Plugin) *Api[P] {
+	a.plugins = append(a.plugins, p)
+	return a
 }
 
 func (a *Api[P]) Run() error {
@@ -50,6 +57,15 @@ func (a *Api[P]) Run() error {
 
 	if a.Token != "" {
 		server.HandleFunc(DOC_URL, docHandle(a))
+	}
+
+	// плагины: до ListenAndServe — регистрируют handlers и забирают схему
+	if len(a.plugins) > 0 {
+		ctx := &pluginContext[P]{api: a, mux: server}
+		for _, p := range a.plugins {
+			fmt.Printf("PLUGIN: %s\n", p.Name())
+			p.Bind(ctx)
+		}
 	}
 
 	return http.ListenAndServe(fmt.Sprintf(":%d", a.Port), a.wrap(server))

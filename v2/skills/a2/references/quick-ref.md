@@ -1,92 +1,114 @@
-# Быстрая справка по a2
+# a2 quick reference
 
-## Команды
+## Commands
 
-| Команда | Описание |
-|---------|----------|
-| `a2 init` | Инициализировать проект |
-| `a2 init ./dir` | Инициализировать в директории |
-| `a2 generate` | Перегенерировать роуты |
-| `a2 generate -a app` | Генерация с указанием модуля |
-| `a2 generate -p api` | Генерация с указанием папки |
-| `a2 add-route Name "Desc"` | Добавить роут |
-| `a2 add-route Name "Desc" --sequre` | Добавить защищённый роут |
-| `a2 install-skill` | Установить скилл в `~/.agents/skills/a2` |
-| `a2 ent-templates-export` | Создать ent-шаблон `pagination.tmpl` в текущей папке |
+| Command | Description |
+|---------|-------------|
+| `a2 init` | Scaffold a project |
+| `a2 init ./dir` | Scaffold into a directory |
+| `a2 generate` | Regenerate route files |
+| `a2 generate -a app` | Explicit go module name |
+| `a2 generate -p api` | Explicit folder with routes/ and ws/ |
+| `a2 add-route Name "Desc"` | Add a route in the current folder |
+| `a2 add-route Name "Desc" -s` | Add a private route |
+| `a2 crud <path> Name "Desc"` | Create Create/Get/Update/Delete routes in a folder |
+| `a2 install-skill` | Install this skill into `~/.agents/skills/a2` |
+| `a2 ent-templates-export` | Create ent `pagination.tmpl` in the current folder |
+| `a2 version` | Print version |
 
-## Флаги
+## Flags
 
-| Флаг | Описание |
-|------|----------|
-| `-n, --name` | Название роута / скилла |
-| `-d, --description` | Описание роута |
-| `-s, --sequre` | Защищённый роут |
+| Flag | Description |
+|------|-------------|
+| `-n, --name` | Route name (add-route) |
+| `-d, --description` | Route description (add-route) |
+| `-s, --sequre` | Private route (requires auth) |
 
-## Минимальный workflow
+## Minimal workflow
 
 ```bash
-# Установка
 go install github.com/goaperture/goaperture/v2/cli/a2@latest
 
-# Инициализация
 a2 init
+go mod init app && go mod tidy
 
-# Добавление роута
 cd api/routes/v1/Hello
-a2 add-route MyRoute "Описание"
+a2 add-route MyRoute "Description"
 cd ../../..
 
-# Генерация
 a2 generate
-
-# Установка скилла на другой компьютер
-a2 install-skill
 ```
 
-## Приватные роуты
+## Private routes
 
-Флаг `--sequre` при создании роута добавляет `PrivateAccess: true`:
+The `-s`/`--sequre` flag adds `PrivateAccess: true`:
 
 ```go
 var AdminPanel = aperture.Route[AdminPanelInput, AdminPanelOutput]{
-	Description:   "Админ панель",
-	PrivateAccess: true, // требует авторизацию
+	Description:   "Admin panel",
+	PrivateAccess: true, // requires authorization
 	Handler:       AdminPanelHandler,
 }
 ```
 
-Права проверяются через `auth.Permissions` в `Payload`.
+Permissions are checked against `auth.Permissions` in `Payload`. Access key = URL with `/` → `_` (e.g. `hello_private_world`).
 
-## Пагинация с ent ORM
+Note: a package (folder) name starting with a lowercase letter forces `PrivateAccess: true` on all its routes.
 
-```bash
-# 1. Создать шаблон пагинации в папке с generate.go
-cd ent
-a2 ent-templates-export
+## Docs endpoint
 
-# 2. Добавить шаблон в generate.go
-#    --template ./ent
-
-# 3. Перегенерировать ent
-```
-
-Хендлер со списком заказов и пагинацией:
+Set a token to expose it:
 
 ```go
-func GetOrdersHandler(ctx context.Context, input GetOrdersInput) GetOrdersOutput {
-	orders := db.Client.Order.Query().Paginate(ctx, input.Page, 10).AllX(ctx)
-	return orders
+api.Server.SetToken("dev-token").Routes(&routes.Routes).Run()
+```
+
+```
+POST /__doc__  {"token": "dev-token", "version": 3}
+```
+
+Returns the full schema: routes with samples, TS type trees (`ts`), named types (`named`), auth docs, and the dev JWT (when `Auth.UserId` is set).
+
+## Prepare hook (doc samples + TS types)
+
+```go
+Prepare: func(cl *aperture.CL[MyInput, MyOutput]) {
+	cl.Execute(MyInput{Foo: "bar"})                  // real handler run
+	cl.Entry(MyInput{}).Expect(MyOutput{...})        // sample without a run
+	cl.Entry(MyInput{}).ExpectArray([]MyItem{...})   // array sample
 }
 ```
 
-`client.WithPagination(ctx)` вызывается фреймворком автоматически для каждого роута — ответ получит `pagination: {page, size, total}`.
+Runs only when docs are collected, not on HTTP requests. Panics land in the dump's `Errors`.
 
-## Установка скилла
+## Custom TS type names
+
+```go
+Types: aperture.Types{Input: "CustomIn", Output: "CustomOut"},   // per route
+// struct tags: ts:"Name" (field type), ts-item:"Name" (slice/map elements)
+```
+
+## Pagination with ent ORM
 
 ```bash
-# Автоматически через a2
-a2 install-skill
+# 1. In the folder with ent's generate.go:
+a2 ent-templates-export
 
-# Проверка
+# 2. Add to the entc generate directive:
+--template ./ent
+```
+
+```go
+func GetOrdersHandler(ctx context.Context, input GetOrdersInput) GetOrdersOutput {
+	return db.Client.Order.Query().Paginate(ctx, input.Page, 10).AllX(ctx)
+}
+```
+
+The framework wraps every handler ctx with pagination — calling `Paginate` adds `pagination: {page, size, total}` to the response automatically.
+
+## Skill installation
+
+```bash
+a2 install-skill
 ls ~/.agents/skills/a2/
 ```

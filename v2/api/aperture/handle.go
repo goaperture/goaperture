@@ -3,67 +3,37 @@ package aperture
 import (
 	"context"
 	"encoding/json"
-	"net/http"
+	"fmt"
+	"reflect"
 
-	"github.com/goaperture/goaperture/v2/api/auth"
 	"github.com/goaperture/goaperture/v2/api/client"
 	"github.com/goaperture/goaperture/v2/api/collector"
-	"github.com/goaperture/goaperture/v2/api/params"
-	"github.com/goaperture/goaperture/v2/exception"
+	"github.com/goaperture/goaperture/v2/api/tstree"
 )
 
 func Handle[I Input, O Output](route *Route[I, O]) Switch {
 	return Switch{
-		Handler: func(secret auth.XSecret, accessPrefix string) func(w http.ResponseWriter, r *http.Request) {
-			return func(w http.ResponseWriter, r *http.Request) {
-				defer exception.Catch(&w)
-
-				jwt, exists := auth.ParseAccessToken(r)
-
-				if route.PrivateAccess {
-					accessKey := auth.GetAccessKeyFromUrl(r.Pattern, accessPrefix)
-					if !exists {
-						exception.NotAccess(accessKey)
-					}
-
-					payload := auth.GetPayloadFromJwt[auth.TempPayload](jwt, secret)
-					payload.Permissions.CheckX(accessKey)
-				}
-
-				ctx := client.WithRequest(r.Context(), r)
-				ctx = client.WithResponce(ctx, &w)
-				ctx = client.WithPagination(ctx)
-
-				if exists {
-					ctx = client.WithToken(ctx, jwt)
-				}
-
-				var input = params.GetInput[I](r)
-
-				var data = route.Handler(ctx, input)
-
-				w.Header().Set("Content-Type", "application/json")
-
-				pagination := client.GetPagination(ctx).Export()
-
-				result := Responce{
-					Data:       data,
-					Pagination: pagination,
-				}
-
-				json.NewEncoder(w).Encode(result)
-
-			}
-		},
-		DirectCall: func(input any) any {
-			if v, ok := input.(I); ok {
-				var data = route.Handler(context.Background(), v)
-				return data
+		Handler: mainHandler(route),
+		DirectCall: func(ctx context.Context, input any) (any, error) {
+			v, ok := input.(I)
+			if !ok {
+				expected := reflect.TypeOf((*I)(nil)).Elem()
+				return nil, fmt.Errorf("aperture: invalid input type: expected %s, got %T", expected, input)
 			}
 
-			return nil
+			return route.Handler(ctx, v), nil
 		},
-		PrepareCall: func(token string) collector.RouteDump {
+		DirectCallJSON: func(ctx context.Context, input []byte) (any, error) {
+			var v I
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &v); err != nil {
+					return nil, fmt.Errorf("aperture: invalid input: %w", err)
+				}
+			}
+
+			return route.Handler(ctx, v), nil
+		},
+		PrepareCall: func(token string, reg *tstree.Registry, types Types) collector.RouteDump {
 			ctx := client.WithToken(context.TODO(), token)
 
 			var cll = collector.Collector[I, O]{
@@ -71,13 +41,20 @@ func Handle[I Input, O Output](route *Route[I, O]) Switch {
 				Handler: route.Handler,
 			}
 
-			route.Prepare(&cll)
+			// без Prepare дампа примеров нет — TS-типы построит
+			// GetDumpWithTypes по reflect-типам I и O
+			if route.Prepare != nil {
+				route.Prepare(&cll)
+			}
 
-			return cll.GetDump()
+			// types из getDocs (там GetWithDefault уже применил дефолты);
+			// route.Types читать нельзя: для range-копии замыкание не увидит заполнение
+			return cll.GetDumpWithTypes(reg, types.Input, types.Output)
 		},
-		PrivateAccess: route.PrivateAccess,
-		Description:   route.Description,
-		Method:        route.Method,
-		Types:         route.Types,
+		PrivateAccess:     route.PrivateAccess,
+		Description:       route.Description,
+		AccessDescription: route.AccessDescription,
+		Method:            route.Method,
+		Types:             route.Types,
 	}
 }
