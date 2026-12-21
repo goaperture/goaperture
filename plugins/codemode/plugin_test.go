@@ -12,6 +12,7 @@ import (
 
 	"github.com/goaperture/goaperture/v2/api/aperture"
 	"github.com/goaperture/goaperture/v2/api/auth"
+	"github.com/goaperture/goaperture/v2/api/auth/auth_paths"
 	"github.com/goaperture/goaperture/v2/api/tstree"
 	"github.com/goaperture/goaperture/v2/exception"
 )
@@ -20,6 +21,7 @@ type fakeContext struct {
 	doc      aperture.DocResult
 	handlers map[string]http.HandlerFunc
 	call     func(ctx context.Context, path string, input []byte) (any, error)
+	prefix   string
 }
 
 func (f *fakeContext) Doc() aperture.DocResult {
@@ -35,7 +37,7 @@ func (f *fakeContext) CallJSON(ctx context.Context, path string, input []byte) (
 }
 
 func (f *fakeContext) Port() int      { return 0 }
-func (f *fakeContext) Prefix() string { return "" }
+func (f *fakeContext) Prefix() string { return f.prefix }
 
 type testAPIResponse struct {
 	Data  json.RawMessage `json:"data"`
@@ -339,5 +341,61 @@ func TestRouteCollision(t *testing.T) {
 	rec, resp = doRequest(t, fake, http.MethodPost, "/codemode/public/execute", []byte(`log("test")`), "text/plain")
 	if rec.Code != http.StatusInternalServerError || resp.Error == nil || resp.Error.Code != "CODEMODE_CONFIG" {
 		t.Fatalf("expected 500 collision error, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAuthRoutesExcluded(t *testing.T) {
+	fake := newFakeContext()
+	fake.doc.Schema = []aperture.DocOutput{
+		{Url: auth_paths.LOGIN, Type: "rest", Method: http.MethodPost},
+		{Url: auth_paths.LOGOUT, Type: "rest", Method: http.MethodPost},
+		{Url: auth_paths.REFRESH, Type: "rest", Method: http.MethodPost},
+		{Url: "/v1/test/public", Type: "rest", Method: http.MethodPost},
+	}
+
+	Init(keyResolver).Bind(fake)
+
+	rec, resp := doRequest(t, fake, http.MethodGet, "/codemode/public", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unexpected status: %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var docs Docs
+	if err := json.Unmarshal(resp.Data, &docs); err != nil {
+		t.Fatal(err)
+	}
+	if len(docs.Functions) != 1 || docs.Functions[0].Name != "v1_test_public" {
+		t.Fatalf("auth routes must be excluded from docs: %+v", docs.Functions)
+	}
+
+	rec, resp = execute(t, fake, "public", `v1_auth_login({})`)
+	if rec.Code != http.StatusBadRequest || resp.Error == nil || !strings.Contains(resp.Error.Message, "v1_auth_login") {
+		t.Fatalf("auth route must not be callable: %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestExcludeCustomAndPrefixedPaths(t *testing.T) {
+	fake := newFakeContext()
+	fake.prefix = "/api"
+	fake.doc.Schema = []aperture.DocOutput{
+		{Url: "/v1/test/public", Type: "rest"},
+		{Url: "/v1/auth/login", Type: "rest"},
+		{Url: "/api/v1/auth/logout", Type: "rest"},
+		{Url: "/v1/admin/secret", Type: "rest"},
+	}
+
+	New(Config{Key: keyResolver, Exclude: []string{"/v1/admin/secret/"}}).Bind(fake)
+
+	rec, resp := doRequest(t, fake, http.MethodGet, "/codemode/public", nil, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unexpected status: %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var docs Docs
+	if err := json.Unmarshal(resp.Data, &docs); err != nil {
+		t.Fatal(err)
+	}
+	if len(docs.Functions) != 1 || docs.Functions[0].Name != "v1_test_public" {
+		t.Fatalf("excluded routes leaked into docs: %+v", docs.Functions)
 	}
 }
