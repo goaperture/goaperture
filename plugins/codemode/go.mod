@@ -1,4 +1,4 @@
-module github.com/goaperture/goaperture-plugins/codemode
+module github.com/goaperture/goaperture/plugins/codemode
 
 go 1.27.0
 

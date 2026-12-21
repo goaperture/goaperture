@@ -1,6 +1,6 @@
-module github.com/goaperture/goaperture-plugins/swagger
+module github.com/goaperture/goaperture/plugins/swagger
 
-go 1.24.1
+go 1.27.0
 
 require github.com/goaperture/goaperture/v2 v2.0.68
 

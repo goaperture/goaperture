@@ -16,11 +16,11 @@ plugins/
 ## Подключение плагина
 
 ```bash
-go get github.com/goaperture/goaperture-plugins/swagger@latest
+go get github.com/goaperture/goaperture/plugins/swagger@latest
 ```
 
 ```go
-import "github.com/goaperture/goaperture-plugins/swagger"
+import "github.com/goaperture/goaperture/plugins/swagger"
 
 // чейнинг до Run():
 server.Plugin(swagger.New(swagger.Config{
@@ -124,23 +124,27 @@ type DocOutput struct {
 
 ### 1. Структура модуля
 
-Плагин — отдельный модуль с именем вида `github.com/<user>/goaperture-plugins/<name>`:
+Плагин — отдельный модуль внутри репозитория, с именем вида
+`github.com/<user>/<repo>/plugins/<name>`:
 
 ```
-my-plugin/
-├── go.mod        # module github.com/user/goaperture-plugins/my-plugin
+plugins/my-plugin/
+├── go.mod        # module github.com/user/repo/plugins/my-plugin
 ├── plugin.go     # реализация aperture.Plugin
 └── ...
 ```
 
 ```go
 // go.mod
-module github.com/user/goaperture-plugins/my-plugin
+module github.com/user/repo/plugins/my-plugin
 
-go 1.24.1
+go 1.27.0
 
-require github.com/goaperture/goaperture/v2 v2.0.68
+require github.com/goaperture/goaperture/v2 v2.0.70
 ```
+
+Версии такого модуля тегируются с префиксом каталога, например
+`plugins/my-plugin/v0.1.0`.
 
 ### 2. Реализация
 
