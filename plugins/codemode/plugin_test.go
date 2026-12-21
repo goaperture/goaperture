@@ -119,22 +119,20 @@ func keyResolver(key string) auth.Permissions {
 	}
 }
 
-func doRequest(t *testing.T, handler http.HandlerFunc, method, target string, body []byte) (*httptest.ResponseRecorder, testAPIResponse) {
+func doRequest(t *testing.T, fake *fakeContext, method, target string, body []byte, contentType string) (*httptest.ResponseRecorder, testAPIResponse) {
 	t.Helper()
 
-	var reader *bytes.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	} else {
-		reader = bytes.NewReader(nil)
+	mux := http.NewServeMux()
+	for pattern, handler := range fake.handlers {
+		mux.HandleFunc(pattern, handler)
 	}
 
-	req := httptest.NewRequest(method, target, reader)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	req := httptest.NewRequest(method, target, bytes.NewReader(body))
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	rec := httptest.NewRecorder()
-	handler(rec, req)
+	mux.ServeHTTP(rec, req)
 
 	var resp testAPIResponse
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
@@ -146,26 +144,13 @@ func doRequest(t *testing.T, handler http.HandlerFunc, method, target string, bo
 func execute(t *testing.T, fake *fakeContext, key, code string) (*httptest.ResponseRecorder, testAPIResponse) {
 	t.Helper()
 
-	body, err := json.Marshal(ExecuteInput{Key: key, Code: code})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler := fake.handlers["POST /codemode/execute"]
-	if handler == nil {
-		t.Fatal("execute handler is not registered")
-	}
-	return doRequest(t, handler, http.MethodPost, "/codemode/execute", body)
+	return doRequest(t, fake, http.MethodPost, "/codemode/"+key+"/execute", []byte(code), "text/plain")
 }
 
 func TestDocsFiltersByPermissions(t *testing.T) {
 	_, fake := bindTestPlugin(t, keyResolver, time.Second)
 
-	handler := fake.handlers["GET /codemode"]
-	if handler == nil {
-		t.Fatal("docs handler is not registered")
-	}
-
-	rec, resp := doRequest(t, handler, http.MethodGet, "/codemode?key=public", nil)
+	rec, resp := doRequest(t, fake, http.MethodGet, "/codemode/public", nil, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("unexpected status: %d", rec.Code)
 	}
@@ -177,11 +162,11 @@ func TestDocsFiltersByPermissions(t *testing.T) {
 	if len(docs.Functions) != 1 || docs.Functions[0].Name != "v1_test_public" {
 		t.Fatalf("unexpected public functions: %+v", docs.Functions)
 	}
-	if docs.Execute.Path != "/codemode/execute" {
+	if docs.Execute.Path != "/codemode/public/execute" {
 		t.Fatalf("unexpected execute path: %q", docs.Execute.Path)
 	}
 
-	_, resp = doRequest(t, handler, http.MethodGet, "/codemode?key=private", nil)
+	_, resp = doRequest(t, fake, http.MethodGet, "/codemode/private", nil, "")
 	if err := json.Unmarshal(resp.Data, &docs); err != nil {
 		t.Fatal(err)
 	}
@@ -191,18 +176,15 @@ func TestDocsFiltersByPermissions(t *testing.T) {
 	if docs.Functions[0].Name != "v1_test_private" || docs.Functions[1].Name != "v1_test_public" {
 		t.Fatalf("unexpected private functions: %+v", docs.Functions)
 	}
+	if docs.Execute.Path != "/codemode/private/execute" {
+		t.Fatalf("unexpected execute path: %q", docs.Execute.Path)
+	}
 }
 
 func TestDocsRequiresValidKey(t *testing.T) {
 	_, fake := bindTestPlugin(t, keyResolver, time.Second)
-	handler := fake.handlers["GET /codemode"]
 
-	rec, resp := doRequest(t, handler, http.MethodGet, "/codemode", nil)
-	if rec.Code != http.StatusBadRequest || resp.Error == nil {
-		t.Fatalf("expected 400, got %d: %s", rec.Code, rec.Body.String())
-	}
-
-	rec, resp = doRequest(t, handler, http.MethodGet, "/codemode?key=bad", nil)
+	rec, resp := doRequest(t, fake, http.MethodGet, "/codemode/bad", nil, "")
 	if rec.Code != http.StatusUnauthorized || resp.Error == nil || resp.Error.Code != "INVALID_KEY" {
 		t.Fatalf("expected INVALID_KEY, got %d: %s", rec.Code, rec.Body.String())
 	}

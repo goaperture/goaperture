@@ -4,16 +4,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 
 	"github.com/dop251/goja"
 	"github.com/goaperture/goaperture/v2/api/auth"
 	"github.com/goaperture/goaperture/v2/exception"
 )
 
-// ExecuteInput — тело POST /codemode/execute.
+// ExecuteInput — JSON-тело POST /codemode/{key}/execute.
+// Обычный text/plain тоже поддерживается: тело считается кодом как есть.
 type ExecuteInput struct {
-	Key  string `json:"key"`
 	Code string `json:"code"`
 }
 
@@ -24,27 +26,47 @@ func (p *Plugin) handleExecute(w http.ResponseWriter, r *http.Request) {
 		exception.Fall(p.routeErr.Error(), "CODEMODE_CONFIG", http.StatusInternalServerError)
 	}
 
-	var input ExecuteInput
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		exception.Fall(err, "VALIDATION", http.StatusBadRequest)
-	}
-
-	if input.Key == "" {
+	key := r.PathValue("key")
+	if key == "" {
 		exception.Fall("key is required", "VALIDATION", http.StatusBadRequest)
 	}
-	if input.Code == "" {
+
+	code, err := readCode(r)
+	if err != nil {
+		exception.Fall(err, "VALIDATION", http.StatusBadRequest)
+	}
+	if strings.TrimSpace(code) == "" {
 		exception.Fall("code is required", "VALIDATION", http.StatusBadRequest)
 	}
-	if len(input.Code) > MaxCodeSize {
-		exception.Fall(fmt.Sprintf("code exceeds %d bytes", MaxCodeSize), "VALIDATION", http.StatusBadRequest)
-	}
 
-	logs, err := p.execute(r.Context(), p.permissions(input.Key), input.Code)
+	logs, err := p.execute(r.Context(), p.permissions(key), code)
 	if err != nil {
 		exception.Fall(err, "CODEMODE_EXECUTE", http.StatusBadRequest)
 	}
 
 	writeData(w, logs)
+}
+
+// readCode читает код из тела. text/plain (и любой не-JSON) — код как есть,
+// application/json — {"code": "..."} для совместимости с JSON-клиентами.
+func readCode(r *http.Request) (string, error) {
+	data, err := io.ReadAll(io.LimitReader(r.Body, MaxCodeSize+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > MaxCodeSize {
+		return "", fmt.Errorf("code exceeds %d bytes", MaxCodeSize)
+	}
+
+	if strings.Contains(strings.ToLower(r.Header.Get("Content-Type")), "application/json") {
+		var input ExecuteInput
+		if err := json.Unmarshal(data, &input); err != nil {
+			return "", err
+		}
+		return input.Code, nil
+	}
+
+	return string(data), nil
 }
 
 func (p *Plugin) execute(ctx context.Context, permissions auth.Permissions, code string) ([]string, error) {

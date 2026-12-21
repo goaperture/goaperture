@@ -3,6 +3,7 @@ package codemode
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode"
@@ -57,15 +58,15 @@ func (p *Plugin) handleDocs(w http.ResponseWriter, r *http.Request) {
 		exception.Fall(p.routeErr.Error(), "CODEMODE_CONFIG", http.StatusInternalServerError)
 	}
 
-	key := r.URL.Query().Get("key")
+	key := r.PathValue("key")
 	if key == "" {
 		exception.Fall("key is required", "VALIDATION", http.StatusBadRequest)
 	}
 
-	writeData(w, p.buildDocs(p.permissions(key)))
+	writeData(w, p.buildDocs(p.permissions(key), key))
 }
 
-func (p *Plugin) buildDocs(permissions auth.Permissions) Docs {
+func (p *Plugin) buildDocs(permissions auth.Permissions, key string) Docs {
 	functions := make([]FunctionDoc, 0, len(p.routes))
 
 	for _, out := range p.routes {
@@ -85,14 +86,17 @@ func (p *Plugin) buildDocs(permissions auth.Permissions) Docs {
 		Types:     p.doc.Named,
 		Execute: ExecuteDoc{
 			Method:      http.MethodPost,
-			Path:        p.executePath,
+			Path:        p.executePath(key),
 			Description: "Выполнить JS-код в codemode. Каждый вызов log(...) добавляет строку в data.",
 			Params: []ParamDoc{
-				{Name: "key", Type: "string", Required: true},
 				{Name: "code", Type: "string", Required: true},
 			},
 		},
 	}
+}
+
+func (p *Plugin) executePath(key string) string {
+	return p.base + "/" + url.PathEscape(key) + "/execute"
 }
 
 func functionDoc(out aperture.DocOutput) FunctionDoc {

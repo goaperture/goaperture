@@ -6,8 +6,8 @@
 //	    return auth.Permissions{"read-all"}
 //	})).Run()
 //
-// GET  /codemode?key=...       — описание доступных функций
-// POST /codemode/execute       — выполнение JS-кода
+// GET  /codemode/{key}          — описание доступных функций
+// POST /codemode/{key}/execute  — выполнение JS-кода (code в теле запроса)
 package codemode
 
 import (
@@ -48,7 +48,7 @@ type Plugin struct {
 	routes   map[string]aperture.DocOutput
 	routeErr error
 
-	executePath string
+	base string
 }
 
 // Init создаёт плагин с callback'ом для разрешения ключа в permissions.
@@ -79,7 +79,7 @@ func (p *Plugin) Bind(ctx aperture.PluginContext) {
 	}
 	base = strings.TrimSuffix(base, "/")
 
-	p.executePath = base + "/execute"
+	p.base = base
 	p.routes = make(map[string]aperture.DocOutput, len(p.doc.Schema))
 
 	for _, out := range p.doc.Schema {
@@ -102,8 +102,8 @@ func (p *Plugin) Bind(ctx aperture.PluginContext) {
 		p.routes[name] = out
 	}
 
-	ctx.HandleFunc(http.MethodGet+" "+base, p.handleDocs)
-	ctx.HandleFunc(http.MethodPost+" "+p.executePath, p.handleExecute)
+	ctx.HandleFunc(http.MethodGet+" "+base+"/{key}", p.handleDocs)
+	ctx.HandleFunc(http.MethodPost+" "+base+"/{key}/execute", p.handleExecute)
 }
 
 func (p *Plugin) timeout() time.Duration {

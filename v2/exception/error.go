@@ -32,6 +32,9 @@ func NotAccess(permission string) {
 
 func Catch(w *http.ResponseWriter) {
 	if r := recover(); r != nil {
+		// Content-Type нужно выставить до WriteHeader, иначе он уже не применится.
+		(*w).Header().Set("Content-Type", "application/json")
+
 		if v, ok := r.(CustomPanic); ok {
 			(*w).WriteHeader(v.Status.Code)
 			json.NewEncoder(*w).Encode(response.Error(v))
