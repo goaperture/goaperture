@@ -48,6 +48,13 @@ func getStatus(code int) Status {
 	return Status{Code: code, Text: http.StatusText(code)}
 }
 
+func (e CustomPanic) Error() string {
+	if e.Code == "" {
+		return e.Message
+	}
+	return fmt.Sprintf("%s (%s)", e.Message, e.Code)
+}
+
 func getCode(code string) string {
 	return strings.ReplaceAll(strings.ToUpper(code), " ", "_")
 }
