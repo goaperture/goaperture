@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
+	"unicode"
 
 	"github.com/goaperture/goaperture/v2/api/auth"
 	"github.com/goaperture/goaperture/v2/api/client"
@@ -13,26 +15,79 @@ import (
 // DirectCall вызывает handler роута напрямую, без HTTP-слоя.
 // Для приватных роутов проверяет токен и permissions так же, как HTTP-handler:
 // токен берётся из ctx (client.WithToken), accessKey — из path и AccessPrefix.
+// Роут можно указать путём ("/v1/hello/private-world"), snake-алиасом
+// ("v1_hello_private_world") или camel-алиасом ("v1HelloPrivateWorld").
 func (a *Api[P]) DirectCall(ctx context.Context, path string, input any) (any, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 
-	route, ok := a.routes[path]
-	if !ok {
-		return nil, fmt.Errorf("aperture: route %q not found", path)
+	routePath, route, err := a.findRoute(path)
+	if err != nil {
+		return nil, err
 	}
 	if route.DirectCall == nil {
-		return nil, fmt.Errorf("aperture: route %q is not directly callable", path)
+		return nil, fmt.Errorf("aperture: route %q is not directly callable", routePath)
 	}
 
 	if route.PrivateAccess {
-		if err := a.checkDirectAccess(ctx, path); err != nil {
+		if err := a.checkDirectAccess(ctx, routePath); err != nil {
 			return nil, err
 		}
 	}
 
 	return route.DirectCall(ctx, input)
+}
+
+// findRoute находит роут по точному пути или по нормализованному алиасу:
+// пути, permission-ключу (с учётом AccessPrefix), snake/camel варианту.
+func (a *Api[P]) findRoute(identifier string) (string, Switch, error) {
+	if route, ok := a.routes[identifier]; ok {
+		return identifier, route, nil
+	}
+
+	key := normalizeRouteKey(identifier)
+	if key == "" {
+		return "", Switch{}, fmt.Errorf("aperture: route %q not found", identifier)
+	}
+
+	var matchedPath string
+	var matchedRoute Switch
+	found := false
+
+	for path, route := range a.routes {
+		if normalizeRouteKey(path) != key &&
+			normalizeRouteKey(auth.GetAccessKeyFromUrl(path, a.AccessPrefix)) != key {
+			continue
+		}
+
+		if found {
+			return "", Switch{}, fmt.Errorf("aperture: route %q is ambiguous (matches %q and %q)", identifier, matchedPath, path)
+		}
+
+		found = true
+		matchedPath = path
+		matchedRoute = route
+	}
+
+	if !found {
+		return "", Switch{}, fmt.Errorf("aperture: route %q not found", identifier)
+	}
+
+	return matchedPath, matchedRoute, nil
+}
+
+// normalizeRouteKey оставляет только буквы/цифры в нижнем регистре:
+// "/v1/hello/private-world", "v1_hello_private_world" и "v1HelloPrivateWorld"
+// дают один и тот же ключ "v1helloprivateworld".
+func normalizeRouteKey(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(unicode.ToLower(r))
+		}
+	}
+	return b.String()
 }
 
 // DirectCallX — DirectCall с паникой при ошибке.

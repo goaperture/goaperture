@@ -3,6 +3,7 @@ package aperture
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/goaperture/goaperture/v2/api/auth"
@@ -136,5 +137,91 @@ func TestDirectCallPrivateRouteRejectsInvalidToken(t *testing.T) {
 	}
 	if panicErr.Status.Code != 401 {
 		t.Fatalf("unexpected status: %d", panicErr.Status.Code)
+	}
+}
+
+func TestDirectCallResolvesRouteAliases(t *testing.T) {
+	api := newDirectTestApi()
+	ctx := client.WithToken(context.Background(), directTestToken(auth.Permissions{"test_private"}))
+
+	aliases := []string{
+		"/v1/test/private",
+		"v1_test_private",
+		"v1TestPrivate",
+		"test_private",
+	}
+
+	for _, alias := range aliases {
+		output, err := api.DirectCall(ctx, alias, directTestInput{Name: alias})
+		if err != nil {
+			t.Fatalf("alias %q: unexpected error: %v", alias, err)
+		}
+		if got := output.(directTestOutput).Value; got != alias {
+			t.Fatalf("alias %q: unexpected output %q", alias, got)
+		}
+	}
+}
+
+func TestDirectCallAliasUsesCanonicalPermission(t *testing.T) {
+	api := newDirectTestApi()
+	ctx := client.WithToken(context.Background(), directTestToken(auth.Permissions{"other_permission"}))
+
+	_, err := api.DirectCall(ctx, "v1_test_private", directTestInput{Name: "private"})
+	if err == nil {
+		t.Fatal("expected access error")
+	}
+
+	var panicErr exception.CustomPanic
+	if !errors.As(err, &panicErr) {
+		t.Fatalf("expected CustomPanic, got %T: %v", err, err)
+	}
+	if panicErr.Permission != "test_private" {
+		t.Fatalf("unexpected permission: %q", panicErr.Permission)
+	}
+}
+
+func TestDirectCallResolvesPrefixedPermissionKey(t *testing.T) {
+	api := newDirectTestApi()
+	api.AccessPrefix = "api"
+
+	ctx := client.WithToken(context.Background(), directTestToken(auth.Permissions{"api_test_private"}))
+	output, err := api.DirectCall(ctx, "api_test_private", directTestInput{Name: "private"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if got := output.(directTestOutput).Value; got != "private" {
+		t.Fatalf("unexpected output: %q", got)
+	}
+}
+
+func TestDirectCallUnknownAlias(t *testing.T) {
+	api := newDirectTestApi()
+
+	_, err := api.DirectCall(context.Background(), "v1_test_unknown", directTestInput{})
+	if err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("expected not found error, got: %v", err)
+	}
+}
+
+func TestDirectCallAmbiguousAlias(t *testing.T) {
+	route := func() Switch {
+		return Handle(&Route[directTestInput, directTestOutput]{
+			Handler: func(ctx context.Context, input directTestInput) directTestOutput {
+				return directTestOutput{Value: input.Name}
+			},
+		})
+	}
+
+	api := &Api[directTestPayload]{
+		routes: Routes{
+			"/v1/a/b": route(),
+			"/v1/ab":  route(),
+		},
+	}
+
+	_, err := api.DirectCall(context.Background(), "v1_ab", directTestInput{})
+	if err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("expected ambiguous error, got: %v", err)
 	}
 }
