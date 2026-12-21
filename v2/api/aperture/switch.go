@@ -10,6 +10,7 @@ import (
 type Switch struct {
 	Handler           ConfigHandler
 	DirectCall        func(ctx context.Context, input any) (any, error)
+	DirectCallJSON    func(ctx context.Context, input []byte) (any, error)
 	PrepareCall       func(token string, reg *tstree.Registry, types Types) collector.RouteDump
 	PrivateAccess     bool
 	AccessDescription string

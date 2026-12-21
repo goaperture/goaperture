@@ -2,6 +2,7 @@ package aperture
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"reflect"
 
@@ -18,6 +19,16 @@ func Handle[I Input, O Output](route *Route[I, O]) Switch {
 			if !ok {
 				expected := reflect.TypeOf((*I)(nil)).Elem()
 				return nil, fmt.Errorf("aperture: invalid input type: expected %s, got %T", expected, input)
+			}
+
+			return route.Handler(ctx, v), nil
+		},
+		DirectCallJSON: func(ctx context.Context, input []byte) (any, error) {
+			var v I
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &v); err != nil {
+					return nil, fmt.Errorf("aperture: invalid input: %w", err)
+				}
 			}
 
 			return route.Handler(ctx, v), nil

@@ -1,6 +1,7 @@
 package aperture
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 )
@@ -20,6 +21,9 @@ type PluginContext interface {
 	// HandleFunc регистрирует handler плагина на mux сервера
 	// (паттерн с методом: "GET /swagger/doc.json").
 	HandleFunc(pattern string, handler http.HandlerFunc)
+	// CallJSON вызывает handler роута без HTTP-auth.
+	// Плагин сам отвечает за проверку доступа.
+	CallJSON(ctx context.Context, path string, input []byte) (any, error)
 	// Port — порт сервера.
 	Port() int
 	// Prefix — префикс роутов.
@@ -38,6 +42,10 @@ func (c *pluginContext[P]) Doc() DocResult {
 
 func (c *pluginContext[P]) HandleFunc(pattern string, handler http.HandlerFunc) {
 	c.mux.HandleFunc(pattern, handler)
+}
+
+func (c *pluginContext[P]) CallJSON(ctx context.Context, path string, input []byte) (any, error) {
+	return c.api.callJSON(ctx, path, input, false)
 }
 
 func (c *pluginContext[P]) Port() int {

@@ -8,7 +8,7 @@
 ```
 plugins/
 ├── swagger/   # OpenAPI 3.0 + Swagger UI / Scalar / ReDoc (embed, офлайн)
-└── codemode/  # (заготовка)
+└── codemode/  # JS-среда (goja) с доступом к роутам по permissions
 ```
 
 ---
@@ -61,6 +61,9 @@ type PluginContext interface {
     // HandleFunc регистрирует handler плагина на mux сервера.
     // Паттерн как в net/http ServeMux: "GET /swagger" (метод опционален).
     HandleFunc(pattern string, handler http.HandlerFunc)
+    // CallJSON вызывает handler роута без HTTP-auth (input декодируется из JSON).
+    // Плагин сам отвечает за проверку доступа.
+    CallJSON(ctx context.Context, path string, input []byte) (any, error)
     // Port — порт сервера.
     Port() int
     // Prefix — префикс роутов.
@@ -276,3 +279,60 @@ swagger.New(swagger.Config{
 - `Errors` → `responses.400.description`
 - `Method: "query"` / пустой → `get`
 - null-схемы и битые `$ref` вычищаются (`sanitizeRefs`) — ReDoc на них падает
+
+---
+
+## plugins/codemode
+
+Плагин даёт LLM/клиенту выполнять JS-код в среде `goja` с доступом
+к роутам aperture. Доступ определяется по `key` через callback:
+
+```go
+server.Plugin(codemode.Init(func(key string) auth.Permissions {
+    // можно вернуть permissions или вызвать exception.Fall для неизвестного ключа
+    return auth.Permissions{"read-all"}
+})).Routes(&routes.Routes).Run()
+```
+
+Есть `New(codemode.Config{Key: ..., Path: "/codemode", Timeout: 5 * time.Second})`.
+
+### Endpoints
+
+| Путь | Что делает |
+|---|---|
+| `GET /codemode?key=...` | JSON-описание доступных JS-функций + контракт execute |
+| `POST /codemode/execute` | выполняет `{"key": "...", "code": "..."}` |
+
+`/codemode` отдаёт только публичные роуты и приватные, для которых
+`permissions.Check(route.AccessKey)` истинно. Имена JS-функций — путь
+в snake_case:
+
+```
+/v1/hello/private-world -> v1_hello_private_world
+```
+
+Метод принимает один объект-аргумент:
+
+```js
+v1_hello_private_world()
+v1_hello_run_with_params({name: "igor"})
+```
+
+В JS-среде доступны только `log(...)` и разрешённые функции роутов.
+Каждый аргумент `log` сериализуется в JSON и добавляется отдельной строкой:
+
+```js
+log("hello")
+log([123])
+```
+
+Ответ execute:
+
+```json
+{"data": ["\"hello\"", "[123]"]}
+```
+
+Ошибки возвращаются в стандартной обёртке aperture `{"error": ...}`.
+Выполнение ограничено таймаутом (`Config.Timeout`, по умолчанию 5 секунд)
+и размером кода (256 KB). Роуты вызываются через `PluginContext.CallJSON`,
+поэтому HTTP-JWT для них не нужен — плагин сам проверяет permissions по `key`.

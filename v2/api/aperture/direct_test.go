@@ -225,3 +225,40 @@ func TestDirectCallAmbiguousAlias(t *testing.T) {
 		t.Fatalf("expected ambiguous error, got: %v", err)
 	}
 }
+
+func TestDirectCallJSON(t *testing.T) {
+	api := newDirectTestApi()
+
+	output, err := api.DirectCallJSON(context.Background(), "v1_test_public", []byte(`{"name":"public"}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := output.(directTestOutput).Value; got != "public" {
+		t.Fatalf("unexpected output: %q", got)
+	}
+
+	ctx := client.WithToken(context.Background(), directTestToken(auth.Permissions{"test_private"}))
+	output, err = api.DirectCallJSON(ctx, "v1_test_private", []byte(`{"name":"private"}`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := output.(directTestOutput).Value; got != "private" {
+		t.Fatalf("unexpected output: %q", got)
+	}
+
+	if _, err := api.DirectCallJSON(context.Background(), "v1_test_public", []byte(`{bad`)); err == nil {
+		t.Fatal("expected json error")
+	}
+}
+
+func TestCallJSONWithoutAccessCheck(t *testing.T) {
+	api := newDirectTestApi()
+
+	output, err := api.callJSON(context.Background(), "v1_test_private", []byte(`{"name":"private"}`), false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := output.(directTestOutput).Value; got != "private" {
+		t.Fatalf("unexpected output: %q", got)
+	}
+}

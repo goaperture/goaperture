@@ -39,6 +39,35 @@ func (a *Api[P]) DirectCall(ctx context.Context, path string, input any) (any, e
 	return route.DirectCall(ctx, input)
 }
 
+// DirectCallJSON — как DirectCall, но input декодируется из JSON в тип I.
+func (a *Api[P]) DirectCallJSON(ctx context.Context, path string, input []byte) (any, error) {
+	return a.callJSON(ctx, path, input, true)
+}
+
+// callJSON — общий вызов JSON-handler'а. checkAccess=false используется
+// плагинами, которые сами проверяют доступ (например, codemode по key).
+func (a *Api[P]) callJSON(ctx context.Context, path string, input []byte, checkAccess bool) (any, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	routePath, route, err := a.findRoute(path)
+	if err != nil {
+		return nil, err
+	}
+	if route.DirectCallJSON == nil {
+		return nil, fmt.Errorf("aperture: route %q is not directly callable", routePath)
+	}
+
+	if checkAccess && route.PrivateAccess {
+		if err := a.checkDirectAccess(ctx, routePath); err != nil {
+			return nil, err
+		}
+	}
+
+	return route.DirectCallJSON(ctx, input)
+}
+
 // findRoute находит роут по точному пути или по нормализованному алиасу:
 // пути, permission-ключу (с учётом AccessPrefix), snake/camel варианту.
 func (a *Api[P]) findRoute(identifier string) (string, Switch, error) {
