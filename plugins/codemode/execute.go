@@ -3,6 +3,7 @@ package codemode
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -99,11 +100,54 @@ func (p *Plugin) execute(ctx context.Context, permissions auth.Permissions, code
 	}()
 	defer close(done)
 
-	if _, err := vm.RunString(code); err != nil {
+	program, err := compileCode(code)
+	if err != nil {
 		return logs, err
 	}
 
-	return logs, nil
+	value, err := vm.RunProgram(program)
+	if err != nil {
+		return logs, err
+	}
+
+	return logs, promiseError(value)
+}
+
+// compileCode компилирует код как обычный скрипт. LLM-агенты часто вызывают
+// синхронные функции роутов с await; такой top-level await не поддерживается
+// goja и даёт SyntaxError. Для совместимости такой код оборачивается в
+// async-функцию — внутри неё await над синхронным результатом работает.
+func compileCode(code string) (*goja.Program, error) {
+	program, err := goja.Compile("codemode", code, false)
+	if err == nil || !strings.Contains(code, "await") {
+		return program, err
+	}
+
+	wrapped, wrapErr := goja.Compile("codemode", "(async function(){\n"+code+"\n})()", false)
+	if wrapErr != nil {
+		return nil, fmt.Errorf("%w (функции роутов синхронные, await не нужен)", err)
+	}
+
+	return wrapped, nil
+}
+
+// promiseError превращает отклонённый promise в ошибку execute: иначе асинхронный
+// код с await молча завершался бы успехом с пустым логом.
+func promiseError(value goja.Value) error {
+	if value == nil {
+		return nil
+	}
+
+	promise, ok := value.Export().(*goja.Promise)
+	if !ok || promise.State() != goja.PromiseStateRejected {
+		return nil
+	}
+
+	if err, ok := promise.Result().Export().(error); ok {
+		return err
+	}
+
+	return errors.New(promise.Result().String())
 }
 
 func logFunc(logs *[]string) func(goja.FunctionCall) goja.Value {

@@ -41,6 +41,7 @@ type ExecuteDoc struct {
 	Method      string     `json:"method"`
 	Path        string     `json:"path"`
 	Description string     `json:"description"`
+	Sync        bool       `json:"sync"`
 	Params      []ParamDoc `json:"params"`
 }
 
@@ -87,7 +88,8 @@ func (p *Plugin) buildDocs(permissions auth.Permissions, key string) Docs {
 		Execute: ExecuteDoc{
 			Method:      http.MethodPost,
 			Path:        p.executePath(key),
-			Description: "Выполнить JS-код в codemode. Каждый вызов log(...) добавляет строку в data.",
+			Sync:        true,
+			Description: "Выполнить JS-код в codemode. Функции роутов синхронные: вызывайте их без await (await нужен только внутри async-функции). Каждый аргумент log(...) добавляет строку в data.",
 			Params: []ParamDoc{
 				{Name: "code", Type: "string", Required: true},
 			},

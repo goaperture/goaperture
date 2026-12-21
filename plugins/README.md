@@ -300,8 +300,8 @@ server.Plugin(codemode.Init(func(key string) auth.Permissions {
 
 | Путь | Что делает |
 |---|---|
-| `GET /codemode?key=...` | JSON-описание доступных JS-функций + контракт execute |
-| `POST /codemode/execute` | выполняет `{"key": "...", "code": "..."}` |
+| `GET /codemode/{key}` | JSON-описание доступных JS-функций + контракт execute |
+| `POST /codemode/{key}/execute` | выполняет JS-код из тела (`text/plain` или `{"code": "..."}`) |
 
 `/codemode` отдаёт только публичные роуты и приватные, для которых
 `permissions.Check(route.AccessKey)` истинно. Имена JS-функций — путь
@@ -317,6 +317,12 @@ server.Plugin(codemode.Init(func(key string) auth.Permissions {
 v1_hello_private_world()
 v1_hello_run_with_params({name: "igor"})
 ```
+
+Функции роутов **синхронные** — `await` перед ними не нужен (в описании
+execute есть поле `"sync": true`). LLM-агенты часто всё равно пишут
+`await v1_hello_private_world(...)`: top-level `await` в goja даёт SyntaxError,
+поэтому плагин такой код оборачивает в `async`-функцию для совместимости.
+`await` внутри `async`-функции работает как обычно.
 
 В JS-среде доступны только `log(...)` и разрешённые функции роутов.
 Каждый аргумент `log` сериализуется в JSON и добавляется отдельной строкой:

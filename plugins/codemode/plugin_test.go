@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -165,6 +166,9 @@ func TestDocsFiltersByPermissions(t *testing.T) {
 	if docs.Execute.Path != "/codemode/public/execute" {
 		t.Fatalf("unexpected execute path: %q", docs.Execute.Path)
 	}
+	if !docs.Execute.Sync || !strings.Contains(docs.Execute.Description, "await") {
+		t.Fatalf("execute doc must explain synchronous calls: %+v", docs.Execute)
+	}
 
 	_, resp = doRequest(t, fake, http.MethodGet, "/codemode/private", nil, "")
 	if err := json.Unmarshal(resp.Data, &docs); err != nil {
@@ -291,19 +295,49 @@ func TestExecuteTimeout(t *testing.T) {
 	}
 }
 
-// func TestRouteCollision(t *testing.T) {
-// 	fake := newFakeContext()
-// 	fake.doc.Schema = []aperture.DocOutput{
-// 		{Url: "/v1/a-b", Type: "rest"},
-// 		{Url: "/v1/a/b", Type: "rest"},
-// 	}
+func TestExecuteTopLevelAwait(t *testing.T) {
+	_, fake := bindTestPlugin(t, keyResolver, time.Second)
 
-// 	plugin := Init(keyResolver)
-// 	plugin.Bind(fake)
+	rec, resp := execute(t, fake, "public", `log(await v1_test_public({name: "igor"}))`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("unexpected status: %d: %s", rec.Code, rec.Body.String())
+	}
 
-// 	handler := fake.handlers["GET /codemode"]
-// 	rec, resp := doRequest(t, handler, http.MethodGet, "/codemode?key=public", "")
-// 	if rec.Code != http.StatusInternalServerError || resp.Error == nil {
-// 		t.Fatalf("expected 500 collision error, got %d: %s", rec.Code, rec.Body.String())
-// 	}
-// }
+	var logs []string
+	if err := json.Unmarshal(resp.Data, &logs); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"called":true,"name":"igor","path":"/v1/test/public"}`
+	if len(logs) != 1 || logs[0] != want {
+		t.Fatalf("unexpected logs: %v", logs)
+	}
+}
+
+func TestExecuteAsyncRejection(t *testing.T) {
+	_, fake := bindTestPlugin(t, keyResolver, time.Second)
+
+	rec, resp := execute(t, fake, "public", `(async () => { throw new Error("boom") })()`)
+	if rec.Code != http.StatusBadRequest || resp.Error == nil || !strings.Contains(resp.Error.Message, "boom") {
+		t.Fatalf("expected async error, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRouteCollision(t *testing.T) {
+	fake := newFakeContext()
+	fake.doc.Schema = []aperture.DocOutput{
+		{Url: "/v1/a-b", Type: "rest"},
+		{Url: "/v1/a/b", Type: "rest"},
+	}
+
+	Init(keyResolver).Bind(fake)
+
+	rec, resp := doRequest(t, fake, http.MethodGet, "/codemode/public", nil, "")
+	if rec.Code != http.StatusInternalServerError || resp.Error == nil || resp.Error.Code != "CODEMODE_CONFIG" {
+		t.Fatalf("expected 500 collision error, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	rec, resp = doRequest(t, fake, http.MethodPost, "/codemode/public/execute", []byte(`log("test")`), "text/plain")
+	if rec.Code != http.StatusInternalServerError || resp.Error == nil || resp.Error.Code != "CODEMODE_CONFIG" {
+		t.Fatalf("expected 500 collision error, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
